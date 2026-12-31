@@ -93,10 +93,30 @@ paths:
                   code: validation_error
                   message: Запрос не прошёл проверку
                   details: {}
+        '429':
+          description: 'Слишком много попыток входа. details.retry_after: через сколько секунд повторить'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: too_many_attempts
+                  message: Слишком много попыток входа
+                  details: {}
+          headers:
+            Retry-After:
+              description: Через сколько секунд повторить
+              schema:
+                type: integer
+      description: После 5 неверных паролей подряд вход по этому email закрывается на минуту. Верный пароль
+        сбрасывает счётчик. Если Redis недоступен, вход работает без ограничения
   /api/auth/refresh:
     post:
       operationId: refresh
       summary: Обновить access-токен по cookie
+      description: Каждый раз выдаётся и новый refresh-токен. Старый принимается ещё 10 секунд, чтобы быстрая
+        перезагрузка страницы не разлогинила покупателя
       security:
         - refreshCookie: []
       responses:
@@ -152,6 +172,107 @@ paths:
                 error:
                   code: unauthorized
                   message: Нет токена, он неверный или истёк
+                  details: {}
+  /api/auth/password-reset:
+    post:
+      operationId: requestPasswordReset
+      summary: Попросить ссылку для нового пароля
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '202':
+          description: Принято. Ответ одинаков и для незнакомого email, чтобы по нему нельзя было узнать,
+            кто зарегистрирован
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+        '503':
+          description: Redis недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: temporarily_unavailable
+                  message: Ссылку сейчас не создать
+                  details: {}
+  /api/auth/password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      summary: Задать новый пароль по ссылке
+      description: Ссылка одноразовая и живёт 15 минут
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+                - password
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 72
+      responses:
+        '204':
+          description: Пароль изменён, все прежние сессии закрыты
+        '410':
+          description: Ссылка уже использована или устарела
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: reset_link_expired
+                  message: Ссылка уже использована или устарела
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку. Ссылка при этом остаётся рабочей
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+        '503':
+          description: Redis недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: temporarily_unavailable
+                  message: Ссылку сейчас не проверить
                   details: {}
   /healthz:
     get:

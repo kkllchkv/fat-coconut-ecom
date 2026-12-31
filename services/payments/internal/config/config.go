@@ -13,6 +13,7 @@ type Config struct {
 	DatabaseURL   string
 	PublicKeyFile string
 	KafkaBrokers  []string
+	RedisURL      string
 
 	GatewayURL    string
 	GatewayAPIKey string
@@ -43,6 +44,7 @@ func Load() (Config, error) {
 		{"DATABASE_URL", &cfg.DatabaseURL},
 		{"JWT_PUBLIC_KEY_FILE", &cfg.PublicKeyFile},
 		{"KAFKA_BROKERS", &brokers},
+		{"REDIS_URL", &cfg.RedisURL},
 		{"GATEWAY_URL", &cfg.GatewayURL},
 		{"GATEWAY_API_KEY", &cfg.GatewayAPIKey},
 		{"GATEWAY_WEBHOOK_SECRET", &cfg.WebhookSecret},

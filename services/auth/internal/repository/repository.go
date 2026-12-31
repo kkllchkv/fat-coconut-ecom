@@ -50,6 +50,16 @@ func (r *Repository) UserByID(ctx context.Context, id string) (service.User, err
 		FROM users WHERE id = $1`, id))
 }
 
+func (r *Repository) SetPassword(ctx context.Context, userID, passwordHash string) error {
+	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2 WHERE id = $1`, userID, passwordHash); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE user_id = $1`, userID)
+		return err
+	})
+}
+
 func (r *Repository) SetRole(ctx context.Context, email, role string) error {
 	tag, err := r.db.Exec(ctx, `UPDATE users SET role = $2 WHERE email = $1`, email, role)
 	if err == nil && tag.RowsAffected() == 0 {
@@ -65,20 +75,37 @@ func (r *Repository) SaveRefreshToken(ctx context.Context, tokenHash []byte, use
 	return err
 }
 
-// ReplaceRefreshToken одним запросом меняет старый токен на новый.
-// Если два запроса придут с одним токеном одновременно, строку найдёт только первый.
-func (r *Repository) ReplaceRefreshToken(ctx context.Context, oldHash, newHash []byte, expiresAt time.Time) (string, error) {
+// ReplaceRefreshToken выдаёт сессии новый токен. Старый живёт ещё grace: если страницу
+// перезагрузили дважды подряд, ответ с новым токеном мог не дойти до браузера.
+func (r *Repository) ReplaceRefreshToken(ctx context.Context, oldHash, newHash []byte, expiresAt time.Time, grace time.Duration) (string, error) {
 	var userID string
-	err := r.db.QueryRow(ctx, `
-		UPDATE refresh_tokens
-		SET token_hash = $2, expires_at = $3
-		WHERE token_hash = $1 AND expires_at > now()
-		RETURNING user_id::text`, oldHash, newHash, expiresAt).Scan(&userID)
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		var sessionID string
+		// LEAST не даёт повторами продлить уже заменённый токен.
+		err := tx.QueryRow(ctx, `
+			UPDATE refresh_tokens
+			SET expires_at = LEAST(expires_at, now() + $2)
+			WHERE token_hash = $1 AND expires_at > now()
+			RETURNING user_id::text, session_id::text`, oldHash, grace).Scan(&userID, &sessionID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM refresh_tokens WHERE session_id = $1 AND expires_at <= now()`, sessionID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO refresh_tokens (token_hash, user_id, expires_at, session_id)
+			VALUES ($1, $2, $3, $4)`, newHash, userID, expiresAt, sessionID)
+		return err
+	})
 	return userID, notFound(err)
 }
 
+// DeleteRefreshToken закрывает всю сессию, вместе с недавно заменённым токеном.
 func (r *Repository) DeleteRefreshToken(ctx context.Context, tokenHash []byte) error {
-	_, err := r.db.Exec(ctx, `DELETE FROM refresh_tokens WHERE token_hash = $1`, tokenHash)
+	_, err := r.db.Exec(ctx, `
+		DELETE FROM refresh_tokens
+		WHERE session_id = (SELECT session_id FROM refresh_tokens WHERE token_hash = $1)`, tokenHash)
 	return err
 }
 

@@ -17,12 +17,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/config"
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/gateway"
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/handler"
+	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/live"
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/repository"
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/service"
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/token"
@@ -87,13 +89,24 @@ func serve(ctx context.Context) error {
 	}
 	defer kafka.CloseAllowingRebalance()
 
+	// Короткие ожидания: если Redis завис, покупатель не должен ждать вместе с ним.
+	options, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		return fmt.Errorf("REDIS_URL: %w", err)
+	}
+	options.DialTimeout, options.ReadTimeout, options.WriteTimeout = 500*time.Millisecond, 500*time.Millisecond, 500*time.Millisecond
+	options.MaxRetries = 1
+	redisClient := redis.NewClient(options)
+	defer redisClient.Close()
+
 	client := gateway.NewClient(cfg.GatewayURL, cfg.GatewayAPIKey, cfg.WebhookURL, cfg.GatewayTimeout)
-	svc := service.New(repository.New(db), client, service.Config{
+	svc := service.New(repository.New(db), client, live.NewBus(redisClient), service.Config{
 		ReturnURL: cfg.ReturnURL, PaymentTTL: cfg.PaymentTTL, GatewayTimeout: cfg.GatewayTimeout,
 		Timing: service.Timing{
 			RetryInterval: cfg.RetryInterval, ReconcileInterval: cfg.ReconcileInterval, StuckAfter: cfg.StuckAfter,
 		},
 	})
+	// Redis здесь не проверяем: без него платежи продолжают работать.
 	ready := func(ctx context.Context) error { return errors.Join(db.Ping(ctx), kafka.Ping(ctx)) }
 	h := handler.New(svc, tokens, cfg.WebhookSecret, ready)
 

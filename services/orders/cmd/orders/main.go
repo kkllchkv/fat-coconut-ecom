@@ -17,11 +17,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 	"github.com/twmb/franz-go/pkg/kgo"
 
+	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/cache"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/config"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/handler"
+	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/live"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/repository"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/service"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/token"
@@ -86,9 +89,21 @@ func serve(ctx context.Context) error {
 	}
 	defer kafka.CloseAllowingRebalance()
 
-	svc := service.New(repository.New(db))
+	// Короткие ожидания: если Redis завис, покупатель не должен ждать вместе с ним.
+	options, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		return fmt.Errorf("REDIS_URL: %w", err)
+	}
+	options.DialTimeout, options.ReadTimeout, options.WriteTimeout = 500*time.Millisecond, 500*time.Millisecond, 500*time.Millisecond
+	options.MaxRetries = 1
+	redisClient := redis.NewClient(options)
+	defer redisClient.Close()
+
+	bus := live.NewBus(redisClient)
+	svc := service.New(cache.New(repository.New(db), redisClient, cfg.CatalogTTL), bus)
+	// Redis здесь не проверяем: без него магазин продолжает продавать.
 	ready := func(ctx context.Context) error { return errors.Join(db.Ping(ctx), kafka.Ping(ctx)) }
-	h := handler.New(svc, tokens, ready)
+	h := handler.New(svc, tokens, bus, ready, ctx.Done())
 
 	// Рядом с HTTP работают два фоновых процесса: отправка событий и чтение итогов оплаты.
 	outbox := events.NewOutbox(db, kafka, cfg.OutboxInterval)

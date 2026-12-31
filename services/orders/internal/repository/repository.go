@@ -25,17 +25,17 @@ func New(db *pgxpool.Pool) *Repository {
 
 const productColumns = `id, name, description, volume_ml, price, currency, available, image_url`
 
-func (r *Repository) Products(ctx context.Context, limit, offset int) ([]service.Product, int, error) {
-	var total int
-	if err := r.db.QueryRow(ctx, `SELECT count(*) FROM products`).Scan(&total); err != nil {
-		return nil, 0, err
+func (r *Repository) Products(ctx context.Context, f service.ProductFilter) (service.ProductPage, error) {
+	var page service.ProductPage
+	if err := r.db.QueryRow(ctx, `SELECT count(*) FROM products`).Scan(&page.Total); err != nil {
+		return page, err
 	}
-	rows, err := r.db.Query(ctx, `SELECT `+productColumns+` FROM products ORDER BY id LIMIT $1 OFFSET $2`, limit, offset)
+	rows, err := r.db.Query(ctx, `SELECT `+productColumns+` FROM products ORDER BY id LIMIT $1 OFFSET $2`, f.Limit, f.Offset)
 	if err != nil {
-		return nil, 0, err
+		return page, err
 	}
-	products, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (service.Product, error) { return scanProduct(row) })
-	return products, total, err
+	page.Items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (service.Product, error) { return scanProduct(row) })
+	return page, err
 }
 
 func (r *Repository) Product(ctx context.Context, id int) (service.Product, error) {

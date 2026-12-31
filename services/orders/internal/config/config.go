@@ -13,6 +13,8 @@ type Config struct {
 	DatabaseURL    string
 	PublicKeyFile  string
 	KafkaBrokers   []string
+	RedisURL       string
+	CatalogTTL     time.Duration // сколько живёт ответ каталога в Redis
 	OutboxInterval time.Duration
 }
 
@@ -41,6 +43,12 @@ func Load() (Config, error) {
 	}
 	if cfg.OutboxInterval <= 0 {
 		return cfg, fmt.Errorf("OUTBOX_INTERVAL должен быть больше нуля")
+	}
+	if cfg.RedisURL, err = required("REDIS_URL"); err != nil {
+		return cfg, err
+	}
+	if cfg.CatalogTTL, err = time.ParseDuration(optional("CATALOG_CACHE_TTL", "30s")); err != nil || cfg.CatalogTTL <= 0 {
+		return cfg, fmt.Errorf("CATALOG_CACHE_TTL: нужен срок больше нуля, например 30s")
 	}
 	cfg.HTTPAddr = optional("HTTP_ADDR", ":8082")
 	return cfg, nil

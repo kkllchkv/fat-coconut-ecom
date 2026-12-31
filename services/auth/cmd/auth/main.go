@@ -17,11 +17,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/config"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/handler"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/repository"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/store"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/token"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/migrations"
 )
@@ -62,7 +64,7 @@ func makeAdmin(ctx context.Context, databaseURL, email string) error {
 		return fmt.Errorf("подключение к базе: %w", err)
 	}
 	defer db.Close()
-	if err := service.New(repository.New(db), nil, 0).MakeAdmin(ctx, email); err != nil {
+	if err := service.New(repository.New(db), nil, nil, service.Config{}).MakeAdmin(ctx, email); err != nil {
 		return fmt.Errorf("%s: %w", email, err)
 	}
 	slog.Info("роль администратора выдана", "email", email)
@@ -86,9 +88,22 @@ func serve(ctx context.Context) error {
 		return err
 	}
 
+	// Короткие ожидания: если Redis завис, покупатель не должен ждать вместе с ним.
+	options, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		return fmt.Errorf("REDIS_URL: %w", err)
+	}
+	options.DialTimeout, options.ReadTimeout, options.WriteTimeout = 500*time.Millisecond, 500*time.Millisecond, 500*time.Millisecond
+	options.MaxRetries = 1
+	redisClient := redis.NewClient(options)
+	defer redisClient.Close()
+
 	// Слои собираются снизу вверх: база → правила → HTTP.
 	repo := repository.New(db)
-	svc := service.New(repo, tokens, cfg.RefreshTokenTTL)
+	svc := service.New(repo, store.New(redisClient), tokens, service.Config{
+		RefreshTTL: cfg.RefreshTokenTTL, ResetTTL: cfg.ResetTTL,
+		LoginAttempts: cfg.LoginAttempts, LoginWindow: cfg.LoginWindow,
+	})
 	h := handler.New(svc, cfg.CookieSecure)
 
 	server := &http.Server{

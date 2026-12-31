@@ -41,6 +41,9 @@ type statusRecorder struct {
 	status int
 }
 
+// Unwrap даёт стандартной библиотеке доступ к настоящему ответу, например для Flush.
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 func (s *statusRecorder) WriteHeader(status int) {
 	s.status = status
 	s.ResponseWriter.WriteHeader(status)

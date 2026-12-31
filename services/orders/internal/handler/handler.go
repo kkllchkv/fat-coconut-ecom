@@ -25,11 +25,19 @@ type TokenVerifier interface {
 type Handler struct {
 	svc    *service.Service
 	tokens TokenVerifier
+	live   Subscriber
 	ready  func(ctx context.Context) error
+
+	stopping <-chan struct{} // закрывается при остановке: открытые потоки должны закончиться
 }
 
-func New(svc *service.Service, tokens TokenVerifier, ready func(ctx context.Context) error) *Handler {
-	return &Handler{svc: svc, tokens: tokens, ready: ready}
+// Subscriber присылает сообщения о том, что изменилось в заказе.
+type Subscriber interface {
+	Subscribe(ctx context.Context, orderID string) (<-chan string, error)
+}
+
+func New(svc *service.Service, tokens TokenVerifier, live Subscriber, ready func(ctx context.Context) error, stopping <-chan struct{}) *Handler {
+	return &Handler{svc: svc, tokens: tokens, live: live, ready: ready, stopping: stopping}
 }
 
 // Routes связывает метод и путь с функцией. Каталог открыт всем, заказы требуют токен.
@@ -41,6 +49,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /api/orders", h.withUser(h.listOrders))
 	mux.HandleFunc("GET /api/orders/{id}", h.withUser(h.getOrder))
 	mux.HandleFunc("POST /api/orders/{id}/cancel", h.withUser(h.cancelOrder))
+	mux.HandleFunc("GET /api/orders/{id}/events", h.withUser(h.orderEvents))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", h.readyz)
 	return logRequests(mux)
@@ -87,12 +96,13 @@ func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
-	products, total, err := h.svc.Products(r.Context(), limit, offset)
+	products, err := h.svc.Products(r.Context(), service.ProductFilter{Limit: limit, Offset: offset})
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, page[productResponse]{Items: convert(products, toProductResponse), Total: total})
+	w.Header().Set("X-Cache", string(products.Source))
+	writeJSON(w, http.StatusOK, page[productResponse]{Items: convert(products.Items, toProductResponse), Total: products.Total})
 }
 
 func (h *Handler) getProduct(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +116,7 @@ func (h *Handler) getProduct(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
+	w.Header().Set("X-Cache", string(product.Source))
 	writeJSON(w, http.StatusOK, toProductResponse(product))
 }
 
@@ -225,7 +236,12 @@ func intParam(r *http.Request, name string, fallback, low, high int) (int, error
 	return value, nil
 }
 
-func toProductResponse(p service.Product) productResponse { return productResponse(p) }
+func toProductResponse(p service.Product) productResponse {
+	return productResponse{
+		ID: p.ID, Name: p.Name, Description: p.Description, VolumeML: p.VolumeML, Price: p.Price,
+		Currency: p.Currency, Available: p.Available, ImageURL: p.ImageURL,
+	}
+}
 
 func toOrderResponse(o service.Order) orderResponse {
 	return orderResponse{

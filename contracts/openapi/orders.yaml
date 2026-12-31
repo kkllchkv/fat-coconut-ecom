@@ -36,6 +36,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProductPage'
+          headers:
+            X-Cache:
+              description: 'HIT: ответ из Redis. MISS: из базы, и он сохранён в Redis. BYPASS: Redis недоступен'
+              schema:
+                type: string
+                enum:
+                  - HIT
+                  - MISS
+                  - BYPASS
         '422':
           description: Запрос не прошёл проверку
           content:
@@ -47,6 +56,8 @@ paths:
                   code: validation_error
                   message: Запрос не прошёл проверку
                   details: {}
+      description: Ответ хранится в Redis до 30 секунд. После изменения остатка или цены кеш сбрасывается
+        сразу
   /api/products/{id}:
     get:
       operationId: getProduct
@@ -65,6 +76,15 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Product'
+          headers:
+            X-Cache:
+              description: 'HIT: ответ из Redis. MISS: из базы, и он сохранён в Redis. BYPASS: Redis недоступен'
+              schema:
+                type: string
+                enum:
+                  - HIT
+                  - MISS
+                  - BYPASS
         '404':
           description: Товар не найден
           content:
@@ -292,6 +312,70 @@ paths:
                 error:
                   code: order_not_cancellable
                   message: Заказ уже оплачен или закрыт
+                  details: {}
+  /api/orders/{id}/events:
+    get:
+      operationId: orderEvents
+      summary: Живой статус заказа (server-sent events)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Поток событий. order несёт заказ целиком и приходит сразу после подключения и при
+            каждом изменении. payment говорит, что платёж изменился и его пора перечитать. Каждые 15 секунд
+            приходит комментарий, чтобы соединение не закрылось
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: 'event: order
+
+                data: {"id":"…","status":"PAID"}
+
+
+                event: payment
+
+                data: {}
+
+
+                '
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '404':
+          description: Заказа нет или он чужой
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: order_not_found
+                  message: Заказа нет или он чужой
+                  details: {}
+        '503':
+          description: Redis недоступен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: live_updates_unavailable
+                  message: Живые обновления недоступны, опрашивайте заказ
                   details: {}
   /healthz:
     get:

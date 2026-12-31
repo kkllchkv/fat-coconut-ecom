@@ -78,6 +78,15 @@ func (c *Case) NeedsReview() bool {
 	return false
 }
 
+// visible описывает всё, что видит покупатель. По этой строке заметно, изменилось ли что-то для него.
+func (c *Case) visible() string {
+	out := fmt.Sprint(c.Payment.Status, len(c.Attempts), c.NeedsReview())
+	for _, r := range c.Refunds {
+		out += string(r.Status)
+	}
+	return out
+}
+
 // closing: открытая попытка больше не нужна, её надо закрыть в шлюзе.
 func (c *Case) closing(now time.Time) bool {
 	return !c.Payment.Open() || c.review() != nil || !now.Before(c.Payment.ExpiresAt)

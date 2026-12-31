@@ -47,7 +47,7 @@ func (f *fakeRepo) SaveRefreshToken(_ context.Context, hash []byte, userID strin
 	return nil
 }
 
-func (f *fakeRepo) ReplaceRefreshToken(_ context.Context, oldHash, newHash []byte, _ time.Time) (string, error) {
+func (f *fakeRepo) ReplaceRefreshToken(_ context.Context, oldHash, newHash []byte, _ time.Time, _ time.Duration) (string, error) {
 	userID, ok := f.refresh[string(oldHash)]
 	if !ok {
 		return "", ErrNotFound
@@ -62,6 +62,17 @@ func (f *fakeRepo) DeleteRefreshToken(_ context.Context, hash []byte) error {
 	return nil
 }
 
+func (f *fakeRepo) SetPassword(_ context.Context, userID, hash string) error {
+	for email, u := range f.users {
+		if u.ID == userID {
+			u.PasswordHash = hash
+			f.users[email] = u
+		}
+	}
+	clear(f.refresh)
+	return nil
+}
+
 func (f *fakeRepo) SetRole(_ context.Context, email, role string) error {
 	u, ok := f.users[email]
 	if !ok {
@@ -73,6 +84,41 @@ func (f *fakeRepo) SetRole(_ context.Context, email, role string) error {
 }
 
 func (f *fakeRepo) Ping(context.Context) error { return nil }
+
+// fakeStore заменяет Redis. Если задана ошибка, Redis недоступен.
+type fakeStore struct {
+	hits   map[string]int
+	resets map[string]string
+	err    error
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{hits: map[string]int{}, resets: map[string]string{}}
+}
+
+func (f *fakeStore) Hit(_ context.Context, email string, window time.Duration) (int, time.Duration, error) {
+	f.hits[email]++
+	return f.hits[email], window, f.err
+}
+
+func (f *fakeStore) Forget(_ context.Context, email string) error {
+	delete(f.hits, email)
+	return f.err
+}
+
+func (f *fakeStore) SaveReset(_ context.Context, hash []byte, userID string, _ time.Duration) error {
+	f.resets[string(hash)] = userID
+	return f.err
+}
+
+func (f *fakeStore) TakeReset(_ context.Context, hash []byte) (string, error) {
+	userID, ok := f.resets[string(hash)]
+	delete(f.resets, string(hash))
+	if !ok {
+		return "", ErrNotFound
+	}
+	return userID, f.err
+}
 
 // fakeTokens выпускает токен вида "token:<id>".
 type fakeTokens struct{}
@@ -104,7 +150,7 @@ func TestRegisterValidation(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			svc := New(newFakeRepo(), fakeTokens{}, time.Hour)
+			svc := New(newFakeRepo(), newFakeStore(), fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 5, LoginWindow: time.Minute})
 			_, err := svc.Register(context.Background(), c.email, c.password)
 
 			var invalid ValidationError
@@ -118,7 +164,7 @@ func TestRegisterValidation(t *testing.T) {
 
 func TestSessionLifecycle(t *testing.T) {
 	ctx := context.Background()
-	svc := New(newFakeRepo(), fakeTokens{}, time.Hour)
+	svc := New(newFakeRepo(), newFakeStore(), fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 5, LoginWindow: time.Minute})
 
 	user, err := svc.Register(ctx, " Buyer@Example.com ", "password")
 	if err != nil {
@@ -153,5 +199,62 @@ func TestSessionLifecycle(t *testing.T) {
 	}
 	if _, err := svc.Refresh(ctx, second.RefreshToken); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("после выхода refresh не должен работать, получили %v", err)
+	}
+}
+
+func TestLoginLimit(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	s := New(newFakeRepo(), store, fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 2, LoginWindow: time.Minute})
+	if _, err := s.Register(ctx, "a@b.co", "password"); err != nil {
+		t.Fatal(err)
+	}
+	login := func(password string) error { _, err := s.Login(ctx, "a@b.co", password); return err }
+
+	login("wrong-password")
+	if err := login("password"); err != nil {
+		t.Fatal(err) // верный пароль сбросил счётчик
+	}
+	login("wrong-password")
+	login("wrong-password")
+	var tooMany TooManyAttemptsError
+	if err := login("password"); !errors.As(err, &tooMany) || tooMany.RetryAfter != time.Minute {
+		t.Fatal(err)
+	}
+	store.err = errors.New("redis недоступен")
+	if err := login("password"); err != nil {
+		t.Fatal("без Redis вход должен работать:", err)
+	}
+}
+
+func TestResetPassword(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	s := New(newFakeRepo(), store, fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 5, LoginWindow: time.Minute})
+	user, err := s.Register(ctx, "a@b.co", "password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _ := s.Login(ctx, "a@b.co", "password")
+	store.resets[string(hashToken("link"))] = user.ID
+
+	var invalid ValidationError
+	if err := s.ConfirmReset(ctx, "link", "short"); !errors.As(err, &invalid) {
+		t.Fatal(err)
+	}
+	if err := s.ConfirmReset(ctx, "link", "new-password"); err != nil {
+		t.Fatal(err) // короткий пароль ссылку не потратил
+	}
+	if err := s.ConfirmReset(ctx, "link", "new-password"); !errors.Is(err, ErrResetExpired) {
+		t.Fatal(err)
+	}
+	if _, err := s.Refresh(ctx, session.RefreshToken); !errors.Is(err, ErrUnauthorized) {
+		t.Fatal("старая сессия должна закрыться:", err)
+	}
+	if _, err := s.Login(ctx, "a@b.co", "new-password"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RequestReset(ctx, "nobody@b.co"); err != nil || len(store.resets) != 0 {
+		t.Fatal("незнакомый email не ошибка:", err)
 	}
 }

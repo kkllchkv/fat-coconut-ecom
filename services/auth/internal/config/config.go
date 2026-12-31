@@ -15,6 +15,10 @@ type Config struct {
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
 	CookieSecure    bool
+	RedisURL        string
+	ResetTTL        time.Duration
+	LoginAttempts   int
+	LoginWindow     time.Duration
 }
 
 // DatabaseURL нужен отдельно: миграциям остальные настройки не требуются.
@@ -40,6 +44,18 @@ func Load() (Config, error) {
 	}
 	if cfg.CookieSecure, err = strconv.ParseBool(optional("COOKIE_SECURE", "false")); err != nil {
 		return cfg, fmt.Errorf("COOKIE_SECURE: %w", err)
+	}
+	if cfg.RedisURL, err = required("REDIS_URL"); err != nil {
+		return cfg, err
+	}
+	if cfg.ResetTTL, err = time.ParseDuration(optional("RESET_TTL", "15m")); err != nil {
+		return cfg, fmt.Errorf("RESET_TTL: %w", err)
+	}
+	if cfg.LoginAttempts, err = strconv.Atoi(optional("LOGIN_ATTEMPTS", "5")); err != nil {
+		return cfg, fmt.Errorf("LOGIN_ATTEMPTS: %w", err)
+	}
+	if cfg.LoginWindow, err = time.ParseDuration(optional("LOGIN_WINDOW", "1m")); err != nil {
+		return cfg, fmt.Errorf("LOGIN_WINDOW: %w", err)
 	}
 	cfg.HTTPAddr = optional("HTTP_ADDR", ":8081")
 	return cfg, nil

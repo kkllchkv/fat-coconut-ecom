@@ -52,6 +52,11 @@ type Repository interface {
 	Reconciliations(ctx context.Context, limit int) ([]Reconciliation, error)
 }
 
+// Notifier сообщает открытым страницам, что платёж изменился.
+type Notifier interface {
+	PaymentChanged(ctx context.Context, orderID string)
+}
+
 type Config struct {
 	Timing
 	ReturnURL      string
@@ -60,13 +65,27 @@ type Config struct {
 }
 
 type Service struct {
-	repo Repository
-	gw   Gateway
-	cfg  Config
+	repo   Repository
+	gw     Gateway
+	notify Notifier
+	cfg    Config
 }
 
-func New(repo Repository, gw Gateway, cfg Config) *Service {
-	return &Service{repo: repo, gw: gw, cfg: cfg}
+func New(repo Repository, gw Gateway, notify Notifier, cfg Config) *Service {
+	return &Service{repo: repo, gw: gw, notify: notify, cfg: cfg}
+}
+
+// change применяет правила и сообщает покупателю, если он увидит разницу.
+func (s *Service) change(ctx context.Context, key Key, rules func(*Case) error) (*Case, error) {
+	before := ""
+	c, err := s.repo.Change(ctx, key, func(c *Case) error {
+		before = c.visible()
+		return rules(c)
+	})
+	if err == nil && c.visible() != before {
+		s.notify.PaymentChanged(ctx, c.Payment.OrderID)
+	}
+	return c, err
 }
 
 // clock округляет время до микросекунд: точнее PostgreSQL не хранит.
@@ -102,14 +121,18 @@ func (s *Service) CreatePayment(ctx context.Context, p NewPayment) (bool, error)
 
 // CancelOrder вызывается на событие order.cancelled.
 func (s *Service) CancelOrder(ctx context.Context, eventID, orderID string) (bool, error) {
-	return s.repo.ChangeOnce(ctx, eventID, ByOrder(orderID), func(c *Case) error {
+	applied, err := s.repo.ChangeOnce(ctx, eventID, ByOrder(orderID), func(c *Case) error {
 		c.cancel(clock())
 		return nil
 	})
+	if applied {
+		s.notify.PaymentChanged(ctx, orderID)
+	}
+	return applied, err
 }
 
 func (s *Service) Retry(ctx context.Context, userID, paymentID string) (c *Case, created bool, err error) {
-	c, err = s.repo.Change(ctx, ByID(paymentID), func(c *Case) error {
+	c, err = s.change(ctx, ByID(paymentID), func(c *Case) error {
 		if c.Payment.UserID != userID {
 			return ErrPaymentNotFound
 		}
@@ -121,7 +144,7 @@ func (s *Service) Retry(ctx context.Context, userID, paymentID string) (c *Case,
 
 func (s *Service) Refund(ctx context.Context, paymentID, key string, amount int64) (r Refund, created bool, err error) {
 	key = strings.ToLower(key) // UUID в базе хранится строчными буквами
-	_, err = s.repo.Change(ctx, ByID(paymentID), func(c *Case) error {
+	_, err = s.change(ctx, ByID(paymentID), func(c *Case) error {
 		refund, isNew, err := c.requestRefund(key, amount, clock())
 		if err == nil {
 			r, created = *refund, isNew
@@ -132,7 +155,7 @@ func (s *Service) Refund(ctx context.Context, paymentID, key string, amount int6
 }
 
 func (s *Service) Recheck(ctx context.Context, paymentID string) error {
-	_, err := s.repo.Change(ctx, ByID(paymentID), func(c *Case) error {
+	_, err := s.change(ctx, ByID(paymentID), func(c *Case) error {
 		c.recheck(clock())
 		return nil
 	})
@@ -140,14 +163,14 @@ func (s *Service) Recheck(ctx context.Context, paymentID string) error {
 }
 
 func (s *Service) Resolve(ctx context.Context, paymentID string, accept bool) error {
-	_, err := s.repo.Change(ctx, ByID(paymentID), func(c *Case) error { return c.resolve(accept, clock()) })
+	_, err := s.change(ctx, ByID(paymentID), func(c *Case) error { return c.resolve(accept, clock()) })
 	return err
 }
 
 // ApplyWebhook записывает ответ банка из вебхука.
 func (s *Service) ApplyWebhook(ctx context.Context, attemptID string, session Session) error {
 	attemptID = strings.ToLower(attemptID)
-	_, err := s.repo.Change(ctx, ByAttempt(attemptID), func(c *Case) error {
+	_, err := s.change(ctx, ByAttempt(attemptID), func(c *Case) error {
 		a := c.attempt(attemptID)
 		if a.SessionID == nil || *a.SessionID != session.ID {
 			return ErrPaymentNotFound
@@ -205,7 +228,7 @@ func (s *Service) advancePayment(ctx context.Context, id string, lease time.Time
 	}
 	a, closing := c.Active(), c.closing(clock())
 	if a == nil || (a.Status == AttemptCreated && closing) {
-		_, err := s.repo.Change(ctx, ByID(id), func(c *Case) error {
+		_, err := s.change(ctx, ByID(id), func(c *Case) error {
 			if now := clock(); c.closing(now) {
 				c.abandon(now)
 			} else if c.Payment.Status == StatusDeclined {
@@ -232,7 +255,7 @@ func (s *Service) advancePayment(ctx context.Context, id string, lease time.Time
 	if err != nil {
 		slog.Warn("шлюз не ответил, попробуем снова", "payment_id", id, "attempt_id", a.ID, "error", err)
 	}
-	_, changeErr := s.repo.Change(ctx, ByID(id), func(c *Case) error {
+	_, changeErr := s.change(ctx, ByID(id), func(c *Case) error {
 		c.answer(c.attempt(a.ID), session, err, lease, s.cfg.Timing, clock())
 		return nil
 	})
@@ -289,7 +312,7 @@ func (s *Service) advanceRefund(ctx context.Context, id string, _ time.Time) err
 		slog.Warn("шлюз отказал в возврате", "refund_id", id)
 		answer, err = GatewayRefund{Status: RefundFailed}, nil
 	}
-	_, changeErr := s.repo.Change(ctx, ByRefund(id), func(c *Case) error {
+	_, changeErr := s.change(ctx, ByRefund(id), func(c *Case) error {
 		now, r := clock(), c.refund(id)
 		if err != nil {
 			slog.Warn("шлюз не ответил на возврат, попробуем снова", "refund_id", id, "error", err)

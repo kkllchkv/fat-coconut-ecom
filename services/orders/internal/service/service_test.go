@@ -46,7 +46,7 @@ func TestCreateOrderValidation(t *testing.T) {
 func TestRequestHashIgnoresItemOrder(t *testing.T) {
 	hash := func(items ...RequestedItem) []byte {
 		repo := &captureRepo{}
-		if _, _, err := New(repo).CreateOrder(context.Background(), "u", "k", items); err != nil {
+		if _, _, err := New(repo, nil).CreateOrder(context.Background(), "u", "k", items); err != nil {
 			t.Fatal(err)
 		}
 		return repo.got.RequestHash

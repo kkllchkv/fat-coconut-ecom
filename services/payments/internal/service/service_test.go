@@ -209,6 +209,10 @@ func (m memory) Change(_ context.Context, _ Key, rules func(*Case) error) (*Case
 	return m.c, rules(m.c)
 }
 
+type silent struct{}
+
+func (silent) PaymentChanged(context.Context, string) {}
+
 type fakeGateway struct {
 	Gateway
 	session Session
@@ -270,7 +274,7 @@ func TestAdvancePayment(t *testing.T) {
 				Attempts: []*Attempt{{ID: "a", Number: 1, Status: tc.attempt, SessionID: &sessionID, UpdatedAt: now.Add(-time.Hour)}},
 			}
 			gw := &fakeGateway{session: tc.session, err: tc.err}
-			if err := New(memory{c: c}, gw, Config{Timing: timing}).advancePayment(context.Background(), "p", lease); err != nil {
+			if err := New(memory{c: c}, gw, silent{}, Config{Timing: timing}).advancePayment(context.Background(), "p", lease); err != nil {
 				t.Fatal(err)
 			}
 			if gw.called != tc.wantCall || c.Payment.Status != tc.wantStatus {

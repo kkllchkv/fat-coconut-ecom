@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,6 +38,8 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /api/auth/refresh", h.refresh)
 	mux.HandleFunc("POST /api/auth/logout", h.logout)
 	mux.HandleFunc("GET /api/auth/me", h.me)
+	mux.HandleFunc("POST /api/auth/password-reset", h.requestReset)
+	mux.HandleFunc("POST /api/auth/password-reset/confirm", h.confirmReset)
 	mux.HandleFunc("GET /healthz", h.healthz)
 	mux.HandleFunc("GET /readyz", h.readyz)
 	return logRequests(mux)
@@ -125,6 +129,35 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toUserResponse(user))
 }
 
+func (h *Handler) requestReset(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := h.svc.RequestReset(r.Context(), in.Email); err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (h *Handler) confirmReset(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := h.svc.ConfirmReset(r.Context(), in.Token, in.Password); err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // healthz отвечает, пока жив процесс. readyz отвечает, только если доступна база.
 func (h *Handler) healthz(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
@@ -171,7 +204,18 @@ func toUserResponse(u service.User) userResponse {
 // writeServiceError сопоставляет ошибку из service с кодом ответа из контракта.
 func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid service.ValidationError
+	var tooMany service.TooManyAttemptsError
 	switch {
+	case errors.As(err, &tooMany):
+		seconds := int(math.Ceil(tooMany.RetryAfter.Seconds()))
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "Слишком много попыток входа",
+			map[string]any{"retry_after": seconds})
+	case errors.Is(err, service.ErrResetExpired):
+		writeError(w, http.StatusGone, "reset_link_expired", "Ссылка уже использована или устарела", nil)
+	case errors.Is(err, service.ErrUnavailable):
+		slog.Warn("redis недоступен", "error", err)
+		writeError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Попробуйте ещё раз через минуту", nil)
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
 			map[string]any{"field": invalid.Field, "reason": invalid.Reason})

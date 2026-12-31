@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"time"
@@ -23,7 +24,16 @@ var (
 	ErrInvalidCredentials = errors.New("неверный email или пароль")
 	ErrUnauthorized       = errors.New("нет действующей сессии")
 	ErrNotFound           = errors.New("запись не найдена")
+	ErrResetExpired       = errors.New("ссылка использована или устарела")
+	ErrUnavailable        = errors.New("временное хранилище недоступно")
 )
+
+// TooManyAttemptsError сообщает, через сколько можно попробовать снова.
+type TooManyAttemptsError struct{ RetryAfter time.Duration }
+
+func (e TooManyAttemptsError) Error() string {
+	return "слишком много попыток входа"
+}
 
 // ValidationError сообщает, какое поле заполнено неверно.
 type ValidationError struct {
@@ -56,10 +66,20 @@ type Repository interface {
 	UserByEmail(ctx context.Context, email string) (User, error)
 	UserByID(ctx context.Context, id string) (User, error)
 	SaveRefreshToken(ctx context.Context, tokenHash []byte, userID string, expiresAt time.Time) error
-	ReplaceRefreshToken(ctx context.Context, oldHash, newHash []byte, expiresAt time.Time) (userID string, err error)
+	ReplaceRefreshToken(ctx context.Context, oldHash, newHash []byte, expiresAt time.Time, grace time.Duration) (userID string, err error)
+	// SetPassword меняет пароль и закрывает все сессии пользователя.
+	SetPassword(ctx context.Context, userID, passwordHash string) error
 	SetRole(ctx context.Context, email, role string) error
 	DeleteRefreshToken(ctx context.Context, tokenHash []byte) error
 	Ping(ctx context.Context) error
+}
+
+// Store хранит то, что живёт недолго: счётчики входа и ссылки для нового пароля.
+type Store interface {
+	Hit(ctx context.Context, email string, window time.Duration) (attempt int, resetIn time.Duration, err error)
+	Forget(ctx context.Context, email string) error
+	SaveReset(ctx context.Context, tokenHash []byte, userID string, ttl time.Duration) error
+	TakeReset(ctx context.Context, tokenHash []byte) (userID string, err error)
 }
 
 type TokenManager interface {
@@ -67,19 +87,30 @@ type TokenManager interface {
 	Verify(token string) (userID string, err error)
 }
 
-type Service struct {
-	repo       Repository
-	tokens     TokenManager
-	refreshTTL time.Duration
-	dummyHash  []byte
+// refreshGrace: сколько заменённый refresh-токен ещё принимается.
+const refreshGrace = 10 * time.Second
+
+type Config struct {
+	RefreshTTL    time.Duration
+	ResetTTL      time.Duration // сколько живёт ссылка для нового пароля
+	LoginAttempts int           // сколько неверных паролей подряд разрешено
+	LoginWindow   time.Duration // через сколько счётчик обнуляется
 }
 
-func New(repo Repository, tokens TokenManager, refreshTTL time.Duration) *Service {
+type Service struct {
+	repo      Repository
+	store     Store
+	tokens    TokenManager
+	cfg       Config
+	dummyHash []byte
+}
+
+func New(repo Repository, store Store, tokens TokenManager, cfg Config) *Service {
 	dummy, err := bcrypt.GenerateFromPassword([]byte("dummy password"), bcrypt.DefaultCost)
 	if err != nil {
 		panic(err) // возможно только при неверной константе DefaultCost
 	}
-	return &Service{repo: repo, tokens: tokens, refreshTTL: refreshTTL, dummyHash: dummy}
+	return &Service{repo: repo, store: store, tokens: tokens, cfg: cfg, dummyHash: dummy}
 }
 
 func (s *Service) Register(ctx context.Context, email, password string) (User, error) {
@@ -107,6 +138,14 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		return Session{}, err
 	}
 
+	// Попытку считаем до проверки пароля: иначе сто запросов сразу проверят сто паролей.
+	attempt, resetIn, err := s.store.Hit(ctx, email, s.cfg.LoginWindow)
+	if err != nil {
+		slog.Warn("redis: вход без ограничения попыток", "error", err)
+	} else if attempt > s.cfg.LoginAttempts {
+		return Session{}, TooManyAttemptsError{RetryAfter: resetIn}
+	}
+
 	user, err := s.repo.UserByEmail(ctx, email)
 	if errors.Is(err, ErrNotFound) {
 		// Сравниваем с пустышкой, чтобы ответ занял столько же времени.
@@ -120,9 +159,12 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
 		return Session{}, ErrInvalidCredentials
 	}
+	if err := s.store.Forget(ctx, email); err != nil {
+		slog.Warn("redis: счётчик попыток не сброшен", "error", err)
+	}
 
-	refresh := newRefreshToken()
-	if err := s.repo.SaveRefreshToken(ctx, hashToken(refresh), user.ID, time.Now().Add(s.refreshTTL)); err != nil {
+	refresh := newSecret()
+	if err := s.repo.SaveRefreshToken(ctx, hashToken(refresh), user.ID, time.Now().Add(s.cfg.RefreshTTL)); err != nil {
 		return Session{}, err
 	}
 	return s.newSession(user, refresh)
@@ -130,8 +172,8 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 
 // Refresh меняет refresh-токен на новый. Старый сразу перестаёт работать.
 func (s *Service) Refresh(ctx context.Context, oldToken string) (Session, error) {
-	refresh := newRefreshToken()
-	userID, err := s.repo.ReplaceRefreshToken(ctx, hashToken(oldToken), hashToken(refresh), time.Now().Add(s.refreshTTL))
+	refresh := newSecret()
+	userID, err := s.repo.ReplaceRefreshToken(ctx, hashToken(oldToken), hashToken(refresh), time.Now().Add(s.cfg.RefreshTTL), refreshGrace)
 	if errors.Is(err, ErrNotFound) {
 		return Session{}, ErrUnauthorized
 	}
@@ -148,6 +190,47 @@ func (s *Service) Refresh(ctx context.Context, oldToken string) (Session, error)
 
 func (s *Service) Logout(ctx context.Context, refreshToken string) error {
 	return s.repo.DeleteRefreshToken(ctx, hashToken(refreshToken))
+}
+
+// RequestReset создаёт ссылку для нового пароля. Незнакомый email не ошибка:
+// иначе по ответу можно узнать, кто зарегистрирован.
+func (s *Service) RequestReset(ctx context.Context, email string) error {
+	email, err := normalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	user, err := s.repo.UserByEmail(ctx, email)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	token := newSecret()
+	if err := s.store.SaveReset(ctx, hashToken(token), user.ID, s.cfg.ResetTTL); err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return nil
+}
+
+// ConfirmReset меняет пароль. Сначала проверяется пароль, потом тратится ссылка:
+// из-за слишком короткого пароля она не пропадёт.
+func (s *Service) ConfirmReset(ctx context.Context, token, password string) error {
+	if err := validatePassword(password); err != nil {
+		return err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("хеширование пароля: %w", err)
+	}
+	userID, err := s.store.TakeReset(ctx, hashToken(token))
+	if errors.Is(err, ErrNotFound) {
+		return ErrResetExpired
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return s.repo.SetPassword(ctx, userID, string(hash))
 }
 
 // CurrentUser находит пользователя по access-токену.
@@ -181,7 +264,7 @@ func (s *Service) newSession(user User, refresh string) (Session, error) {
 	if err != nil {
 		return Session{}, fmt.Errorf("выпуск токена: %w", err)
 	}
-	return Session{AccessToken: access, ExpiresIn: ttl, RefreshToken: refresh, RefreshTTL: s.refreshTTL}, nil
+	return Session{AccessToken: access, ExpiresIn: ttl, RefreshToken: refresh, RefreshTTL: s.cfg.RefreshTTL}, nil
 }
 
 func normalizeEmail(raw string) (string, error) {
@@ -205,7 +288,7 @@ func validatePassword(password string) error {
 	return nil
 }
 
-func newRefreshToken() string {
+func newSecret() string {
 	raw := make([]byte, 32)
 	rand.Read(raw) // не возвращает ошибку: при сбое программа завершается сама
 	return base64.RawURLEncoding.EncodeToString(raw)

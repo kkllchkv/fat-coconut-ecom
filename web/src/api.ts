@@ -166,5 +166,25 @@ export const getPayment = (orderId: string): Promise<Payment> =>
 
 export const cancelOrder = (id: string): Promise<Order> => sendAsUser('POST', `/api/orders/${encodeURIComponent(id)}/cancel`)
 
+// watchOrder держит соединение с магазином и вызывает onChange, когда меняется заказ или платёж.
+// EventSource не умеет передавать токен, поэтому поток читаем через fetch.
+// Завершается, когда соединение закрылось, и бросает ошибку, если его не открыть.
+export async function watchOrder(id: string, onChange: () => void, signal: AbortSignal) {
+  const response = await fetch(`/api/orders/${encodeURIComponent(id)}/events`, {
+    headers: { Authorization: `Bearer ${accessToken}` }, signal,
+  })
+  if (!response.ok || !response.body) throw new ApiError(response.status, 'live_updates_unavailable')
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) return
+    buffer += value
+    const messages = buffer.split('\n\n')
+    buffer = messages.pop()! // последнее сообщение могло прийти не целиком
+    if (messages.some((m) => m.startsWith('event:'))) onChange() // строки с двоеточия это пульс
+  }
+}
+
 export const retryPayment = (paymentId: string): Promise<Payment> =>
   sendAsUser('POST', `/api/payments/${encodeURIComponent(paymentId)}/retry`)

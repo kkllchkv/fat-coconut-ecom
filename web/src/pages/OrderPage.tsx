@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ApiError, cancelOrder, getOrder, getPayment, retryPayment, type Order, type Payment } from '../api'
+import { ApiError, cancelOrder, getOrder, getPayment, retryPayment, watchOrder, type Order, type Payment } from '../api'
 import { shortId, useI18n } from '../i18n'
 import { StatusLabel } from '../StatusLabel'
 import { Dialog } from '../ui/Dialog'
@@ -16,38 +16,52 @@ export function OrderPage() {
   const [busy, setBusy] = useState(false)
   const refresh = useRef(() => {})
 
-  // Итог оплаты приходит в магазин отдельно от покупателя, поэтому заказ перечитываем,
-  // пока в нём ещё что-то может измениться.
+  // Итог оплаты приходит в магазин отдельно от покупателя. О переменах сообщает живое соединение,
+  // а пока его нет, заказ перечитываем раз в пару секунд.
   useEffect(() => {
-    let active = true
+    const stop = new AbortController()
     let timer: number | undefined
-    const started = Date.now()
+    let live = false
+    let latest = 0
     setOrder(null)
     setPayment(null)
     setError(null)
 
-    async function poll() {
+    async function load() {
       window.clearTimeout(timer)
+      const request = ++latest // ответы могут прийти не по порядку, нужен только последний
       try {
         const [nextOrder, nextPayment] = await Promise.all([getOrder(id), getPayment(id).catch(ignoreNotFound)])
-        if (!active) return
+        if (stop.signal.aborted || request !== latest) return
         setOrder(nextOrder)
         setPayment(nextPayment)
         setError(null)
+        // Опрашивать больше незачем. Живое соединение остаётся: деньги могут вернуть и позже.
         if (settled(nextOrder, nextPayment)) return
       } catch (e) {
-        if (!active) return
+        if (stop.signal.aborted || request !== latest) return
         const failure = e instanceof ApiError ? e : new ApiError(0, 'internal_error')
         setError(failure)
-        if (failure.status === 404 || failure.status === 401) return
+        if (failure.status === 404 || failure.status === 401) {
+          stop.abort()
+          return
+        }
       }
-      window.clearTimeout(timer)
-      timer = window.setTimeout(poll, Date.now() - started < 30_000 ? 1000 : 3000)
+      timer = window.setTimeout(load, live ? 15_000 : 2000)
     }
-    refresh.current = poll
-    void poll()
+
+    async function watch() {
+      while (!stop.signal.aborted) {
+        await watchOrder(id, () => { live = true; void load() }, stop.signal).catch(() => {})
+        live = false
+        await new Promise((resolve) => window.setTimeout(resolve, 3000))
+      }
+    }
+
+    refresh.current = load
+    void load().then(watch)
     return () => {
-      active = false
+      stop.abort()
       window.clearTimeout(timer)
     }
   }, [id])

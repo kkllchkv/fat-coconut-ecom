@@ -52,6 +52,26 @@ func (e OutOfStockError) Error() string {
 	return fmt.Sprintf("товара %d осталось %d", e.ProductID, e.Available)
 }
 
+// Source говорит, откуда взят ответ каталога. Значение попадает в заголовок X-Cache.
+type Source string
+
+const (
+	SourceHit    Source = "HIT"
+	SourceMiss   Source = "MISS"
+	SourceBypass Source = "BYPASS" // Redis недоступен
+)
+
+type ProductFilter struct {
+	Limit  int
+	Offset int
+}
+
+type ProductPage struct {
+	Items  []Product
+	Total  int
+	Source Source `json:"-"`
+}
+
 type Product struct {
 	ID          int
 	Name        string
@@ -61,6 +81,7 @@ type Product struct {
 	Currency    string
 	Available   int
 	ImageURL    string
+	Source      Source `json:"-"`
 }
 
 type Order struct {
@@ -111,7 +132,7 @@ type RefundResult struct {
 }
 
 type Repository interface {
-	Products(ctx context.Context, limit, offset int) ([]Product, int, error)
+	Products(ctx context.Context, f ProductFilter) (ProductPage, error)
 	Product(ctx context.Context, id int) (Product, error)
 	// CreateOrder возвращает created=false, если такой запрос уже был выполнен.
 	CreateOrder(ctx context.Context, order NewOrder) (result Order, created bool, err error)
@@ -123,16 +144,22 @@ type Repository interface {
 	ApplyRefund(ctx context.Context, result RefundResult) (applied bool, err error)
 }
 
+// Notifier сообщает открытым страницам, что заказ изменился.
+type Notifier interface {
+	OrderChanged(ctx context.Context, orderID string)
+}
+
 type Service struct {
-	repo Repository
+	repo   Repository
+	notify Notifier
 }
 
-func New(repo Repository) *Service {
-	return &Service{repo: repo}
+func New(repo Repository, notify Notifier) *Service {
+	return &Service{repo: repo, notify: notify}
 }
 
-func (s *Service) Products(ctx context.Context, limit, offset int) ([]Product, int, error) {
-	return s.repo.Products(ctx, limit, offset)
+func (s *Service) Products(ctx context.Context, f ProductFilter) (ProductPage, error) {
+	return s.repo.Products(ctx, f)
 }
 
 func (s *Service) Product(ctx context.Context, id int) (Product, error) {
@@ -167,16 +194,28 @@ func (s *Service) CreateOrder(ctx context.Context, userID, key string, items []R
 }
 
 func (s *Service) CancelOrder(ctx context.Context, userID, orderID string) (Order, error) {
-	return s.repo.CancelOrder(ctx, userID, orderID)
+	order, err := s.repo.CancelOrder(ctx, userID, orderID)
+	if err == nil {
+		s.notify.OrderChanged(ctx, order.ID)
+	}
+	return order, err
 }
 
 func (s *Service) ApplyRefund(ctx context.Context, result RefundResult) (bool, error) {
-	return s.repo.ApplyRefund(ctx, result)
+	applied, err := s.repo.ApplyRefund(ctx, result)
+	if applied {
+		s.notify.OrderChanged(ctx, result.OrderID)
+	}
+	return applied, err
 }
 
 // ApplyPayment переводит заказ в PAID или PAYMENT_FAILED. Повтор события ничего не меняет.
 func (s *Service) ApplyPayment(ctx context.Context, result PaymentResult) (bool, error) {
-	return s.repo.ApplyPayment(ctx, result)
+	applied, err := s.repo.ApplyPayment(ctx, result)
+	if applied {
+		s.notify.OrderChanged(ctx, result.OrderID)
+	}
+	return applied, err
 }
 
 func validateItems(items []RequestedItem) error {
