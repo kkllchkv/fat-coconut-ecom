@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { logout } from './api'
 import { bottleCount, clearCart, useCart } from './cart'
@@ -11,6 +11,9 @@ import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { useSession } from './session'
 import { Toasts } from './ui/toasts'
+
+// Покупателям код админки не нужен, браузер загрузит его только администратору.
+const AdminPage = lazy(() => import('./admin/AdminPage'))
 
 export function App() {
   const { pathname } = useLocation()
@@ -31,11 +34,24 @@ export function App() {
           <Route path="/register" element={<AuthPage key="register" mode="register" />} />
           <Route path="/orders" element={<Private><OrdersPage /></Private>} />
           <Route path="/orders/:id" element={<Private><OrderPage /></Private>} />
+          <Route path="/admin/*" element={<Admin />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
       <Toasts />
     </>
+  )
+}
+
+function Admin() {
+  const { t } = useI18n()
+  const { user } = useSession()
+  return (
+    <Private>
+      {user?.role === 'admin'
+        ? <Suspense fallback={<p className="muted" role="status">{t.common.loading}</p>}><AdminPage /></Suspense>
+        : <NotFound />}
+    </Private>
   )
 }
 
@@ -57,6 +73,7 @@ function Header() {
     <header>
       <Link to="/" className="logo" data-testid="nav-home">FatCoconut</Link>
       <nav aria-label={t.nav.menu}>
+        {user?.role === 'admin' && <NavLink to="/admin" data-testid="nav-admin">{t.nav.admin}</NavLink>}
         {user && <NavLink to="/orders" data-testid="nav-orders">{t.nav.orders}</NavLink>}
         <NavLink to="/gift" data-testid="nav-gift">{t.nav.gift}</NavLink>
         <NavLink to="/cart" data-testid="nav-cart">

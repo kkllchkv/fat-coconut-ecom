@@ -1,6 +1,6 @@
 // Все тексты интерфейса. Компоненты берут их через useI18n.
 export const ru = {
-  nav: { menu: 'Основное меню', orders: 'Заказы', gift: 'Подарок', cart: 'Корзина', login: 'Войти', logout: 'Выйти' },
+  nav: { menu: 'Основное меню', orders: 'Заказы', gift: 'Подарок', cart: 'Корзина', login: 'Войти', logout: 'Выйти', admin: 'Admin' },
   common: {
     loading: 'Загружаем…', retry: 'Повторить', close: 'Закрыть', cancel: 'Не сейчас', undo: 'Вернуть',
     notFound: 'Такой страницы нет', openCatalog: 'Открыть каталог', total: 'Итого',

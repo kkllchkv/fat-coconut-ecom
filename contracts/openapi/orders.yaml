@@ -553,6 +553,572 @@ paths:
           description: Готов
         '503':
           description: Не готов
+  /api/admin/orders:
+    get:
+      operationId: adminListOrders
+      summary: Заказы всех покупателей
+      parameters:
+        - name: status
+          in: query
+          description: Статус. Можно повторить, чтобы выбрать несколько
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/OrderStatus'
+        - name: q
+          in: query
+          description: Начало номера заказа или номера покупателя
+          schema:
+            type: string
+            maxLength: 36
+        - name: from
+          in: query
+          description: Созданы не раньше
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Созданы раньше
+          schema:
+            type: string
+            format: date-time
+        - name: sort
+          in: query
+          description: Порядок
+          schema:
+            type: string
+            enum:
+              - newest
+              - oldest
+              - amount_desc
+              - amount_asc
+            default: newest
+        - name: limit
+          in: query
+          description: Размер страницы
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Сколько пропустить
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Страница заказов
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - total
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminOrder'
+                  total:
+                    type: integer
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/admin/orders/export.csv:
+    get:
+      operationId: adminExportOrders
+      summary: Выгрузить заказы в CSV
+      parameters:
+        - name: status
+          in: query
+          description: Статус. Можно повторить, чтобы выбрать несколько
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/OrderStatus'
+        - name: q
+          in: query
+          description: Начало номера заказа или номера покупателя
+          schema:
+            type: string
+            maxLength: 36
+        - name: from
+          in: query
+          description: Созданы не раньше
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Созданы раньше
+          schema:
+            type: string
+            format: date-time
+        - name: sort
+          in: query
+          description: Порядок
+          schema:
+            type: string
+            enum:
+              - newest
+              - oldest
+              - amount_desc
+              - amount_asc
+            default: newest
+      responses:
+        '200':
+          description: Все заказы, которые подходят под фильтры. UTF-8, первая строка с названиями колонок,
+            деньги в копейках, строки разделены CRLF
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+              example: "order_id,user_id,status,created_at,bottles,subtotal,discount_amount,promo_code,amount,refunded_amount,currency\r\
+                \n"
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/admin/orders/{id}:
+    get:
+      operationId: adminGetOrder
+      summary: Заказ любого покупателя
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Заказ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminOrder'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '404':
+          description: Заказа нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: order_not_found
+                  message: Заказа нет
+                  details: {}
+  /api/admin/products:
+    get:
+      operationId: adminListProducts
+      summary: Весь каталог с версиями, мимо кеша
+      responses:
+        '200':
+          description: Товары
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminProduct'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+  /api/admin/products/{id}:
+    patch:
+      operationId: adminUpdateProduct
+      summary: Изменить цену или остаток
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      description: 'version защищает от двух администраторов: вторая правка по старой версии получит 409.
+        Остаток меняется на разницу, поэтому продажи во время правки не теряются. Оформленные заказы сохраняют
+        свою цену'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - version
+              properties:
+                version:
+                  type: integer
+                price:
+                  type: integer
+                  minimum: 100
+                  maximum: 100000000
+                  description: Новая цена в копейках
+                stock_change:
+                  type: integer
+                  minimum: -1000000
+                  maximum: 1000000
+                  description: На сколько изменить остаток, может быть меньше нуля
+              minProperties: 2
+      responses:
+        '200':
+          description: Товар после правки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminProduct'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: product_not_found
+                  message: Товар не найден
+                  details: {}
+        '409':
+          description: 'product_changed: версия устарела, в details.product лежит товар, каким он стал.
+            out_of_stock: остаток ушёл бы в минус'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: product_changed
+                  message: Товар уже изменил кто-то другой
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/admin/promo-codes:
+    get:
+      operationId: adminListPromoCodes
+      summary: Промокоды, новые первыми
+      responses:
+        '200':
+          description: Промокоды
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PromoCode'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+    post:
+      operationId: adminCreatePromoCode
+      summary: Создать промокод
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{3,30}$
+                percent:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                fixed_amount:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000000
+                min_amount:
+                  type: integer
+                  minimum: 0
+                  maximum: 100000000
+                  default: 0
+                max_uses:
+                  type: integer
+                  minimum: 1
+                  maximum: 1000000
+                once_per_customer:
+                  type: boolean
+                  default: false
+                starts_at:
+                  type: string
+                  format: date-time
+                ends_at:
+                  type: string
+                  format: date-time
+              description: Нужно ровно одно из полей percent и fixed_amount
+      responses:
+        '201':
+          description: Создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCode'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '409':
+          description: Такой промокод уже есть
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: promo_code_exists
+                  message: Такой промокод уже есть
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/admin/promo-codes/{code}/stop:
+    post:
+      operationId: adminStopPromoCode
+      summary: Закончить действие промокода сейчас
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Промокод больше не действует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCode'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '404':
+          description: Такого промокода нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: promo_code_not_found
+                  message: Такого промокода нет
+                  details: {}
 components:
   schemas:
     Product:
@@ -957,6 +1523,78 @@ components:
           type: string
           enum:
             - RUB
+    AdminOrder:
+      allOf:
+        - $ref: '#/components/schemas/Order'
+        - type: object
+          required:
+            - user_id
+          properties:
+            user_id:
+              type: string
+              format: uuid
+    AdminProduct:
+      allOf:
+        - $ref: '#/components/schemas/Product'
+        - type: object
+          required:
+            - version
+          properties:
+            version:
+              type: integer
+              description: Растёт при каждой правке администратором. Продажи её не меняют
+    PromoCode:
+      type: object
+      required:
+        - code
+        - percent
+        - fixed_amount
+        - min_amount
+        - max_uses
+        - used
+        - once_per_customer
+        - starts_at
+        - ends_at
+        - created_at
+      properties:
+        code:
+          type: string
+        percent:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          maximum: 100
+        fixed_amount:
+          type:
+            - integer
+            - 'null'
+          description: Скидка в копейках. Задан либо процент, либо сумма
+        min_amount:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        max_uses:
+          type:
+            - integer
+            - 'null'
+          description: 'null: без ограничения'
+        used:
+          type: integer
+          description: Сколько применений занято сейчас
+        once_per_customer:
+          type: boolean
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
   securitySchemes:
     bearerAuth:
       type: http

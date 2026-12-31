@@ -159,6 +159,7 @@ type RefundResult struct {
 }
 
 type Repository interface {
+	AdminRepository
 	Products(ctx context.Context, f ProductFilter) (ProductPage, error)
 	Product(ctx context.Context, id int) (Product, error)
 	// ProductsByID пропускает id, которых нет в каталоге.

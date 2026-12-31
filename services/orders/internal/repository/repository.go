@@ -97,8 +97,13 @@ func (r *Repository) Product(ctx context.Context, id int) (service.Product, erro
 
 func scanProduct(row pgx.Row) (service.Product, error) {
 	var p service.Product
-	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.Kind, &p.VolumeML, &p.Price, &p.Currency, &p.Available, &p.ImageURL)
+	err := row.Scan(productFields(&p)...)
 	return p, err
+}
+
+// productFields идёт в том же порядке, что и productColumns.
+func productFields(p *service.Product) []any {
+	return []any{&p.ID, &p.Name, &p.Description, &p.Kind, &p.VolumeML, &p.Price, &p.Currency, &p.Available, &p.ImageURL}
 }
 
 // CreateOrder одной транзакцией резервирует товар, создаёт заказ и записывает событие в outbox.
@@ -311,8 +316,13 @@ func orderByID(ctx context.Context, db querier, userID, orderID string) (service
 
 func scanOrder(row pgx.Row) (service.Order, error) {
 	var o service.Order
-	err := row.Scan(&o.ID, &o.UserID, &o.Status, &o.Subtotal, &o.Discount, &o.PromoCode, &o.Amount, &o.Refunded, &o.Currency, &o.CreatedAt, &o.UpdatedAt)
+	err := row.Scan(orderFields(&o)...)
 	return o, err
+}
+
+// orderFields идёт в том же порядке, что и orderColumns.
+func orderFields(o *service.Order) []any {
+	return []any{&o.ID, &o.UserID, &o.Status, &o.Subtotal, &o.Discount, &o.PromoCode, &o.Amount, &o.Refunded, &o.Currency, &o.CreatedAt, &o.UpdatedAt}
 }
 
 // loadItems дочитывает товары одним запросом на все заказы.

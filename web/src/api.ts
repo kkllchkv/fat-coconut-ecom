@@ -93,7 +93,7 @@ export function whenSessionLost(callback: () => void) {
   onSessionLost = callback
 }
 
-async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) {
+async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal, as: 'json' | 'blob' = 'json') {
   let response: Response
   try {
     response = await fetch(path, {
@@ -109,6 +109,7 @@ async function send(method: string, path: string, body?: unknown, headers: Recor
   } catch {
     throw new ApiError(0, 'network_error')
   }
+  if (response.ok && as === 'blob') return response.blob()
   if (response.status === 204) return null
   const data = await response.json().catch(() => null)
   if (!response.ok) {
@@ -118,17 +119,17 @@ async function send(method: string, path: string, body?: unknown, headers: Recor
 }
 
 // Запрос от имени покупателя. Если токен истёк, обновляем его и повторяем один раз.
-async function sendAsUser(method: string, path: string, body?: unknown, headers?: Record<string, string>) {
+export async function sendAsUser(method: string, path: string, body?: unknown, headers?: Record<string, string>, as?: 'blob') {
   const used = accessToken
   try {
-    return await send(method, path, body, headers)
+    return await send(method, path, body, headers, undefined, as)
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) throw error
     if (accessToken === used && !(await refresh())) {
       onSessionLost()
       throw error
     }
-    return send(method, path, body, headers)
+    return send(method, path, body, headers, undefined, as)
   }
 }
 

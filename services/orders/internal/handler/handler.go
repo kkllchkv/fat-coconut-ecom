@@ -52,6 +52,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /api/orders/{id}", h.withUser(h.getOrder))
 	mux.HandleFunc("POST /api/orders/{id}/cancel", h.withUser(h.cancelOrder))
 	mux.HandleFunc("GET /api/orders/{id}/events", h.withUser(h.orderEvents))
+	h.adminRoutes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", h.readyz)
 	return logRequests(mux)
@@ -235,6 +236,21 @@ func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
 
 // withUser пускает дальше только с действующим токеном и передаёт id пользователя.
 func (h *Handler) withUser(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+	return h.withToken(func(w http.ResponseWriter, r *http.Request, user token.User) { next(w, r, user.ID) })
+}
+
+// withAdmin пускает только администратора. Роль записана в токене.
+func (h *Handler) withAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return h.withToken(func(w http.ResponseWriter, r *http.Request, user token.User) {
+		if !user.Admin {
+			writeError(w, http.StatusForbidden, "forbidden", "Нужна роль администратора", nil)
+			return
+		}
+		next(w, r)
+	})
+}
+
+func (h *Handler) withToken(next func(http.ResponseWriter, *http.Request, token.User)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		scheme, raw, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		user, err := h.tokens.Verify(raw)
@@ -242,7 +258,7 @@ func (h *Handler) withUser(next func(http.ResponseWriter, *http.Request, string)
 			writeError(w, http.StatusUnauthorized, "unauthorized", "Нет токена, он неверный или истёк", nil)
 			return
 		}
-		next(w, r, user.ID)
+		next(w, r, user)
 	}
 }
 
@@ -303,6 +319,7 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	var outOfStock service.OutOfStockError
 	var promo service.PromoError
 	var priceChanged service.PriceChangedError
+	var productChanged service.ProductChangedError
 	switch {
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
@@ -318,6 +335,13 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusConflict, "promo_code_rejected", "Промокод не подошёл", details)
 	case errors.As(err, &priceChanged):
 		writeError(w, http.StatusConflict, "price_changed", "Сумма заказа изменилась", map[string]any{"amount": priceChanged.Amount})
+	case errors.As(err, &productChanged):
+		writeError(w, http.StatusConflict, "product_changed", "Товар уже изменил кто-то другой",
+			map[string]any{"product": toAdminProduct(productChanged.Current)})
+	case errors.Is(err, service.ErrPromoExists):
+		writeError(w, http.StatusConflict, "promo_code_exists", "Такой промокод уже есть", nil)
+	case errors.Is(err, service.ErrPromoNotFound):
+		writeError(w, http.StatusNotFound, "promo_code_not_found", "Такого промокода нет", nil)
 	case errors.Is(err, service.ErrKeyReused):
 		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "Этот Idempotency-Key уже использован с другим заказом", nil)
 	case errors.Is(err, service.ErrProductNotFound):

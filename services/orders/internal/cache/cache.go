@@ -77,6 +77,14 @@ func (c *Catalog) ApplyPayment(ctx context.Context, result service.PaymentResult
 	return applied, err
 }
 
+func (c *Catalog) UpdateProduct(ctx context.Context, change service.ProductChange) (service.AdminProduct, error) {
+	product, err := c.Repository.UpdateProduct(ctx, change)
+	if err == nil {
+		c.invalidate(ctx)
+	}
+	return product, err
+}
+
 // invalidate вызывается после сохранения в базе. Если Redis в этот момент недоступен,
 // старые ответы проживут не дольше ttl.
 func (c *Catalog) invalidate(ctx context.Context) {
