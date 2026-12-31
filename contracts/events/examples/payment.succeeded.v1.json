@@ -1,0 +1,12 @@
+{
+  "event_id": "7b0e6c1e-5d0f-4c55-9a53-0f5b1c1f8a17",
+  "event_type": "payment.succeeded",
+  "version": 1,
+  "occurred_at": "2027-01-15T10:00:07Z",
+  "data": {
+    "order_id": "c2a4f0de-8a0b-4a35-9d1e-0c3b5f6a7d10",
+    "payment_id": "0d3c9b8a-7f6e-4d5c-9b4a-392817161504",
+    "amount": 51800,
+    "currency": "RUB"
+  }
+}

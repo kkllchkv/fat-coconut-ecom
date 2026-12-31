@@ -1,0 +1,245 @@
+openapi: 3.1.0
+info:
+  title: 'FatCoconut: payments'
+  version: 1.0.0
+  description: Платежи по заказам. Платёж создаётся событием order.created, а не через API.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /api/payments:
+    get:
+      operationId: getPaymentByOrder
+      summary: Платёж по заказу
+      parameters:
+        - name: order_id
+          in: query
+          description: Идентификатор заказа
+          schema:
+            type: string
+            format: uuid
+          required: true
+      responses:
+        '200':
+          description: Платёж
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '404':
+          description: Событие о заказе ещё не обработано, либо заказ чужой
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: payment_not_found
+                  message: Событие о заказе ещё не обработано, либо заказ чужой
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /webhooks/gateway:
+    post:
+      operationId: gatewayWebhook
+      summary: Вебхук шлюза. Доступен только из внутренней сети
+      security: []
+      parameters:
+        - name: X-Signature
+          in: header
+          required: true
+          description: t=<unix-время>,v1=<hex>. v1 = HMAC-SHA256(секрет, "<t>.<тело запроса>"). Подпись
+            старше 5 минут отклоняется
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GatewayWebhook'
+      responses:
+        '200':
+          description: Принят, в том числе повторно
+        '401':
+          description: Подпись неверна или устарела
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: invalid_signature
+                  message: Подпись неверна или устарела
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Процесс жив
+      security: []
+      responses:
+        '200':
+          description: Жив
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Зависимости сервиса доступны
+      security: []
+      responses:
+        '200':
+          description: Готов
+        '503':
+          description: Не готов
+components:
+  schemas:
+    PaymentStatus:
+      type: string
+      enum:
+        - CREATED
+        - PENDING
+        - SUCCEEDED
+        - FAILED
+    Payment:
+      type: object
+      required:
+        - id
+        - order_id
+        - status
+        - amount
+        - currency
+        - checkout_url
+        - failure_reason
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        amount:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        currency:
+          type: string
+          enum:
+            - RUB
+        checkout_url:
+          type:
+            - string
+            - 'null'
+          description: Появляется в статусе PENDING
+        failure_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - card_declined
+            - insufficient_funds
+            - expired
+            - gateway_unavailable
+            - null
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    GatewayWebhook:
+      type: object
+      required:
+        - id
+        - type
+        - session_id
+        - payment_id
+        - reason
+        - created_at
+      properties:
+        id:
+          type: string
+          description: Одинаков у повторов одного вебхука
+          examples:
+            - whk_01
+        type:
+          type: string
+          enum:
+            - session.succeeded
+            - session.failed
+        session_id:
+          type: string
+          examples:
+            - ses_01
+        payment_id:
+          type: string
+          format: uuid
+        reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - card_declined
+            - insufficient_funds
+            - null
+        created_at:
+          type: string
+          format: date-time
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Машинный код. В тестах проверяйте его, а не message
+            message:
+              type: string
+            details:
+              type: object
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access-токен от auth. RS256, поле sub содержит user_id

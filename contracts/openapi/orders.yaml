@@ -1,0 +1,435 @@
+openapi: 3.1.0
+info:
+  title: 'FatCoconut: orders'
+  version: 1.0.0
+  description: Каталог напитков, заказы и резерв остатков.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /api/products:
+    get:
+      operationId: listProducts
+      summary: Каталог
+      security: []
+      parameters:
+        - name: limit
+          in: query
+          description: Размер страницы
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Сколько пропустить
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Страница каталога
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPage'
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/products/{id}:
+    get:
+      operationId: getProduct
+      summary: Один напиток
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Напиток
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: product_not_found
+                  message: Товар не найден
+                  details: {}
+  /api/orders:
+    post:
+      operationId: createOrder
+      summary: Оформить заказ и зарезервировать товар
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Новый UUID на каждую попытку оформить заказ. При повторе запроса ключ тот же
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrder'
+      responses:
+        '201':
+          description: Заказ создан
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '200':
+          description: 'Повтор того же запроса: возвращён прежний заказ'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '404':
+          description: Товар не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: product_not_found
+                  message: Товар не найден
+                  details: {}
+        '409':
+          description: Товара не хватает
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: out_of_stock
+                  message: Товара не хватает
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку (validation_error) или ключ повторён с другим телом (idempotency_key_reused)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку (validation_error) или ключ повторён с другим телом
+                    (idempotency_key_reused)
+                  details: {}
+    get:
+      operationId: listOrders
+      summary: Заказы текущего пользователя, новые первыми
+      parameters:
+        - name: limit
+          in: query
+          description: Размер страницы
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Сколько пропустить
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Страница заказов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPage'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/orders/{id}:
+    get:
+      operationId: getOrder
+      summary: Один заказ
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Заказ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '404':
+          description: Заказа нет или он чужой
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: order_not_found
+                  message: Заказа нет или он чужой
+                  details: {}
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Процесс жив
+      security: []
+      responses:
+        '200':
+          description: Жив
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Зависимости сервиса доступны
+      security: []
+      responses:
+        '200':
+          description: Готов
+        '503':
+          description: Не готов
+components:
+  schemas:
+    Product:
+      type: object
+      required:
+        - id
+        - name
+        - description
+        - volume_ml
+        - price
+        - currency
+        - available
+        - image_url
+      properties:
+        id:
+          type: integer
+          examples:
+            - 17
+        name:
+          type: string
+          examples:
+            - FatCoconut Classic
+        description:
+          type: string
+        volume_ml:
+          type: integer
+          minimum: 1
+          examples:
+            - 500
+        price:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        currency:
+          type: string
+          enum:
+            - RUB
+        available:
+          type: integer
+          minimum: 0
+          description: Остаток за вычетом резерва
+        image_url:
+          type: string
+    ProductPage:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+        total:
+          type: integer
+          minimum: 0
+    CreateOrder:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: product_id не повторяются
+          items:
+            type: object
+            required:
+              - product_id
+              - quantity
+            properties:
+              product_id:
+                type: integer
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 99
+    OrderItem:
+      type: object
+      required:
+        - product_id
+        - name
+        - quantity
+        - price
+      properties:
+        product_id:
+          type: integer
+        name:
+          type: string
+        quantity:
+          type: integer
+          minimum: 1
+          maximum: 99
+        price:
+          type: integer
+          minimum: 0
+          description: Цена за штуку в копейках на момент заказа
+    OrderStatus:
+      type: string
+      enum:
+        - PENDING_PAYMENT
+        - PAID
+        - PAYMENT_FAILED
+    Order:
+      type: object
+      required:
+        - id
+        - status
+        - items
+        - amount
+        - currency
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        amount:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        currency:
+          type: string
+          enum:
+            - RUB
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    OrderPage:
+      type: object
+      required:
+        - items
+        - total
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        total:
+          type: integer
+          minimum: 0
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Машинный код. В тестах проверяйте его, а не message
+            message:
+              type: string
+            details:
+              type: object
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access-токен от auth. RS256, поле sub содержит user_id

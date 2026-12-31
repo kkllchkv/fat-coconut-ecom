@@ -1,0 +1,354 @@
+openapi: 3.1.0
+info:
+  title: Тестовый платёжный шлюз
+  version: 1.0.0
+  description: Играет роль внешней системы. Настоящие карты не принимает.
+servers:
+  - url: http://localhost:8090
+security:
+  - apiKey: []
+paths:
+  /v1/sessions:
+    post:
+      operationId: createSession
+      summary: Создать платёжную сессию
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: payment_id
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSession'
+      responses:
+        '201':
+          description: Сессия создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '200':
+          description: 'Повтор: возвращена прежняя сессия'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+        '500':
+          description: Сбой по сценарию http_500
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: internal_error
+                  message: Сбой по сценарию http_500
+                  details: {}
+  /v1/sessions/{id}:
+    get:
+      operationId: getSession
+      summary: Статус сессии, нужен для сверки
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Сессия
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '404':
+          description: Сессия не найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: session_not_found
+                  message: Сессия не найдена
+                  details: {}
+  /v1/sessions/{id}/expire:
+    post:
+      operationId: expireSession
+      summary: Закрыть сессию. Уже завершённая сессия не меняется, возвращается её статус
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Текущее состояние
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '404':
+          description: Сессия не найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: session_not_found
+                  message: Сессия не найдена
+                  details: {}
+  /pay/{id}:
+    get:
+      operationId: payPage
+      summary: Страница ввода тестовой карты
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: HTML-страница
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          description: Сессии нет
+          content:
+            text/html:
+              schema:
+                type: string
+  /control/scenarios/{user_id}:
+    put:
+      operationId: setScenario
+      summary: Включить сбой для одного пользователя
+      security:
+        - controlToken: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Scenario'
+      responses:
+        '200':
+          description: Сценарий включён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scenario'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Процесс жив
+      security: []
+      responses:
+        '200':
+          description: Жив
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Зависимости сервиса доступны
+      security: []
+      responses:
+        '200':
+          description: Готов
+        '503':
+          description: Не готов
+components:
+  schemas:
+    CreateSession:
+      type: object
+      required:
+        - payment_id
+        - user_id
+        - amount
+        - currency
+        - return_url
+        - webhook_url
+      properties:
+        payment_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        amount:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        currency:
+          type: string
+          enum:
+            - RUB
+        return_url:
+          type: string
+          format: uri
+        webhook_url:
+          type: string
+          format: uri
+    Session:
+      type: object
+      required:
+        - id
+        - payment_id
+        - status
+        - checkout_url
+        - reason
+      properties:
+        id:
+          type: string
+          examples:
+            - ses_01
+        payment_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - OPEN
+            - SUCCEEDED
+            - FAILED
+            - EXPIRED
+        checkout_url:
+          type: string
+          format: uri
+        reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - card_declined
+            - insufficient_funds
+            - null
+    Scenario:
+      type: object
+      required: []
+      properties:
+        create_session:
+          type: string
+          enum:
+            - ok
+            - timeout
+            - http_500
+          default: ok
+        webhook:
+          type: string
+          enum:
+            - normal
+            - duplicate
+            - delayed
+            - missing
+          default: normal
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Машинный код. В тестах проверяйте его, а не message
+            message:
+              type: string
+            details:
+              type: object
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: Ключ магазина, его знает только payments
+    controlToken:
+      type: apiKey
+      in: header
+      name: X-Control-Token

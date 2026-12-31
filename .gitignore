@@ -1,0 +1,10 @@
+.env
+.DS_Store
+.idea/
+.vscode/
+__pycache__/
+.venv/
+node_modules/
+
+# Локальная память проекта для ИИ-агентов
+JOURNAL.md

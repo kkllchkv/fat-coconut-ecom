@@ -1,0 +1,19 @@
+{
+  "event_id": "7b0e6c1e-5d0f-4c55-9a53-0f5b1c1f8a11",
+  "event_type": "order.created",
+  "version": 1,
+  "occurred_at": "2027-01-15T10:00:01Z",
+  "data": {
+    "order_id": "c2a4f0de-8a0b-4a35-9d1e-0c3b5f6a7d10",
+    "user_id": "91fe2b34-5c6d-4e7f-8a90-1b2c3d4e5f60",
+    "amount": 51800,
+    "currency": "RUB",
+    "items": [
+      {
+        "product_id": 17,
+        "quantity": 2,
+        "price": 25900
+      }
+    ]
+  }
+}
