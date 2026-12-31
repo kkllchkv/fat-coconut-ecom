@@ -9,7 +9,7 @@
   --amber: #7a4b00;
   --display: 'Unbounded Variable', system-ui, sans-serif;
   color-scheme: light;
-  font: 17px/1.5 'Golos Text Variable', system-ui, sans-serif;
+  font: 17px/1.5 'Be Vietnam Pro', system-ui, sans-serif;
   color: var(--husk);
   background: var(--milk);
 }
@@ -22,12 +22,16 @@ h1 { font: 700 clamp(1.7rem, 5vw, 2.5rem)/1.15 var(--display); letter-spacing: -
 a { color: inherit; text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid #e08a00; outline-offset: 3px; border-radius: 4px; }
 
+header .language { width: auto; min-height: 36px; padding: 4px 8px; border-color: rgb(255 255 255 / .4); border-radius: 99px; background: transparent; }
+.language option { color: var(--husk); }
+
 header {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px;
   padding: 12px max(20px, calc((100vw - 1160px) / 2)); background: var(--husk); color: var(--milk);
 }
 .logo { font: 800 1.2rem var(--display); letter-spacing: -.03em; text-decoration: none; padding: 8px 0; }
-nav { display: flex; align-items: center; gap: 20px; }
+nav { display: flex; align-items: center; gap: 20px; white-space: nowrap; }
+header nav { margin-left: auto; }
 nav a, nav .link { padding: 8px 0; color: inherit; text-decoration: none; }
 nav a:hover, nav .link:hover, nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
 .badge { margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: var(--water); color: var(--husk); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -235,6 +239,8 @@ summary { cursor: pointer; }
   .product-details { grid-template-columns: minmax(0, 1fr); }
   .product-details img { max-height: 220px; }
 
-  nav { gap: 16px; }
+  nav { flex-wrap: wrap; gap: 0 16px; }
+  header { gap: 4px 8px; padding-inline: 16px; }
+  header nav { order: 1; width: 100%; } /* вторая строка, а язык остаётся рядом с названием */
   .catalog { gap: 36px; }
 }

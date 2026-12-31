@@ -111,7 +111,7 @@ export function OrderPage() {
                 <div className="line-name">
                   {t.gift.name(box.size)}
                   <p className="muted">{box.items.map((item) => item.name.replace('FatCoconut ', '')).join(', ')}</p>
-                  {box.message && <p className="card-text">«{box.message}»</p>}
+                  {box.message && <p className="card-text">“{box.message}”</p>}
                 </div>
                 <span className="line-sum">{money(box.items.reduce((sum, item) => sum + item.price, box.price))}</span>
               </li>

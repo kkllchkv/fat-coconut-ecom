@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/service"
@@ -27,10 +28,20 @@ func New(db *pgxpool.Pool) *Repository {
 const productColumns = `id, name, description, kind, volume_ml, price, currency, available, image_url,
 	round(rating_sum::numeric / nullif(reviews_count, 0), 1)::float8, reviews_count`
 
+// inLanguage подставляет вместо products товары с переводом. Чего нет в переводе, остаётся английским.
+// parameter это номер параметра запроса с языком, например $2.
+func inLanguage(parameter string) string {
+	return `(
+		SELECT p.id, coalesce(t.name, p.name) AS name, coalesce(t.description, p.description) AS description, p.name AS english_name,
+			kind, volume_ml, price, currency, available, image_url, rating_sum, reviews_count
+		FROM products p LEFT JOIN product_translations t ON t.product_id = p.id AND t.language = ` + parameter + `
+	) AS products`
+}
+
 // matches отбирает товары по всем фильтрам, кроме цены. Пустой список слов подходит всем.
 // Слова сравниваются без регистра и диакритики.
 const matches = `
-	(SELECT coalesce(bool_and(unaccent(lower(name || ' ' || description)) LIKE '%' || unaccent(word) || '%'), true)
+	(SELECT coalesce(bool_and(unaccent(lower(concat_ws(' ', name, description, english_name))) LIKE '%' || unaccent(word) || '%'), true)
 	 FROM unnest($1::text[]) AS word)
 	AND (cardinality($2::text[]) = 0 OR kind = ANY($2))
 	AND (NOT $3 OR available > 0)`
@@ -38,7 +49,7 @@ const matches = `
 const inPriceRange = ` price >= coalesce($4::bigint, 0) AND ($5::bigint IS NULL OR price <= $5) `
 
 var productOrder = map[string]string{
-	"":           `(SELECT coalesce(bool_and(unaccent(lower(name)) LIKE '%' || unaccent(word) || '%'), true) FROM unnest($1::text[]) AS word) DESC, id`,
+	"":           `(SELECT coalesce(bool_and(unaccent(lower(name || ' ' || english_name)) LIKE '%' || unaccent(word) || '%'), true) FROM unnest($1::text[]) AS word) DESC, id`,
 	"price_asc":  `price, id`,
 	"price_desc": `price DESC, id`,
 	"name":       `name, id`,
@@ -48,21 +59,21 @@ func (r *Repository) Products(ctx context.Context, f service.ProductFilter) (ser
 	var page service.ProductPage
 	words := make([]string, len(f.Words))
 	for i, word := range f.Words {
-		words[i] = likeEscaper.Replace(strings.ToLower(word))
+		words[i] = likeEscaper.Replace(strings.ToLower(norm.NFC.String(word))) // буква с диакритикой может прийти двумя символами
 	}
-	filters := []any{words, append([]string{}, f.Kinds...), f.InStock, f.MinPrice, f.MaxPrice}
+	filters := []any{words, append([]string{}, f.Kinds...), f.InStock, f.MinPrice, f.MaxPrice, f.Language}
 	var low, high *int64
 	if err := r.db.QueryRow(ctx, `
 		SELECT count(*) FILTER (WHERE `+inPriceRange+`), min(price), max(price)
-		FROM products WHERE `+matches, filters...).Scan(&page.Total, &low, &high); err != nil {
+		FROM `+inLanguage("$6")+` WHERE `+matches, filters...).Scan(&page.Total, &low, &high); err != nil {
 		return page, err
 	}
 	if low != nil {
 		page.Prices = &service.PriceRange{Min: *low, Max: *high}
 	}
 	rows, err := r.db.Query(ctx, `
-		SELECT `+productColumns+` FROM products WHERE `+matches+` AND `+inPriceRange+`
-		ORDER BY `+productOrder[f.Sort]+` LIMIT $6 OFFSET $7`, append(filters, f.Limit, f.Offset)...)
+		SELECT `+productColumns+` FROM `+inLanguage("$6")+` WHERE `+matches+` AND `+inPriceRange+`
+		ORDER BY `+productOrder[f.Sort]+` LIMIT $7 OFFSET $8`, append(filters, f.Limit, f.Offset)...)
 	if err != nil {
 		return page, err
 	}
@@ -73,8 +84,8 @@ func (r *Repository) Products(ctx context.Context, f service.ProductFilter) (ser
 // likeEscaper: % и _ в запросе покупателя это обычные символы, а не шаблон.
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-func (r *Repository) ProductsByID(ctx context.Context, ids []int) (map[int]service.Product, error) {
-	rows, err := r.db.Query(ctx, `SELECT `+productColumns+` FROM products WHERE id = ANY($1)`, ids)
+func (r *Repository) ProductsByID(ctx context.Context, ids []int, language string) (map[int]service.Product, error) {
+	rows, err := r.db.Query(ctx, `SELECT `+productColumns+` FROM `+inLanguage("$2")+` WHERE id = ANY($1)`, ids, language)
 	if err != nil {
 		return nil, err
 	}
@@ -88,8 +99,8 @@ func (r *Repository) ProductsByID(ctx context.Context, ids []int) (map[int]servi
 
 func collectProduct(row pgx.CollectableRow) (service.Product, error) { return scanProduct(row) }
 
-func (r *Repository) Product(ctx context.Context, id int) (service.Product, error) {
-	p, err := scanProduct(r.db.QueryRow(ctx, `SELECT `+productColumns+` FROM products WHERE id = $1`, id))
+func (r *Repository) Product(ctx context.Context, id int, language string) (service.Product, error) {
+	p, err := scanProduct(r.db.QueryRow(ctx, `SELECT `+productColumns+` FROM `+inLanguage("$2")+` WHERE id = $1`, id, language))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, service.ErrProductNotFound
 	}
@@ -135,7 +146,7 @@ func (r *Repository) CreateOrder(ctx context.Context, in service.NewOrder) (serv
 			return err
 		}
 
-		bottles, currency, err := reserve(ctx, tx, in.Cart.Bottles())
+		bottles, currency, err := reserve(ctx, tx, in.Cart.Bottles(), in.Language)
 		if err != nil {
 			return err
 		}
@@ -152,10 +163,10 @@ func (r *Repository) CreateOrder(ctx context.Context, in service.NewOrder) (serv
 			return service.PriceChangedError{Amount: order.Amount} // резерв отменится вместе с транзакцией
 		}
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO orders (user_id, subtotal, discount_amount, promo_code, amount, currency, idempotency_key, request_hash)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO orders (user_id, subtotal, discount_amount, promo_code, amount, currency, idempotency_key, request_hash, language)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			RETURNING id::text, status, created_at, updated_at`,
-			in.UserID, order.Subtotal, order.Discount, order.PromoCode, order.Amount, currency, in.IdempotencyKey, in.RequestHash,
+			in.UserID, order.Subtotal, order.Discount, order.PromoCode, order.Amount, currency, in.IdempotencyKey, in.RequestHash, in.Language,
 		).Scan(&order.ID, &order.Status, &order.CreatedAt, &order.UpdatedAt); err != nil {
 			return err
 		}
@@ -170,7 +181,7 @@ func (r *Repository) CreateOrder(ctx context.Context, in service.NewOrder) (serv
 			return err
 		}
 		created = true
-		return saveOrderCreated(ctx, tx, order, bottles)
+		return saveOrderCreated(ctx, tx, order, bottles, in.Language)
 	})
 	if err != nil {
 		return service.Order{}, false, err
@@ -206,7 +217,7 @@ func priceOrder(in service.NewOrder, bottles []service.OrderItem) service.Order 
 
 // reserve уменьшает остатки. Условие available >= $2 не даёт продать больше, чем есть,
 // даже если два покупателя заказывают последний товар одновременно.
-func reserve(ctx context.Context, tx pgx.Tx, requested []service.RequestedItem) ([]service.OrderItem, string, error) {
+func reserve(ctx context.Context, tx pgx.Tx, requested []service.RequestedItem, language string) ([]service.OrderItem, string, error) {
 	var items []service.OrderItem
 	var currency string
 	for _, want := range requested {
@@ -214,7 +225,8 @@ func reserve(ctx context.Context, tx pgx.Tx, requested []service.RequestedItem) 
 		err := tx.QueryRow(ctx, `
 			UPDATE products SET available = available - $2
 			WHERE id = $1 AND available >= $2
-			RETURNING name, price, currency`, want.ProductID, want.Quantity).Scan(&item.Name, &item.Price, &currency)
+			RETURNING coalesce((SELECT name FROM product_translations WHERE product_id = products.id AND language = $3), name), price, currency`,
+			want.ProductID, want.Quantity, language).Scan(&item.Name, &item.Price, &currency)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, "", missingOrOutOfStock(ctx, tx, want.ProductID)
 		}
@@ -238,9 +250,9 @@ func missingOrOutOfStock(ctx context.Context, tx pgx.Tx, productID int) error {
 	return service.OutOfStockError{ProductID: productID, Available: available}
 }
 
-func saveOrderCreated(ctx context.Context, tx pgx.Tx, order service.Order, bottles []service.OrderItem) error {
+func saveOrderCreated(ctx context.Context, tx pgx.Tx, order service.Order, bottles []service.OrderItem, language string) error {
 	data := events.OrderCreatedData{
-		OrderID: order.ID, UserID: order.UserID, Amount: order.Amount, Currency: order.Currency, DiscountAmount: order.Discount,
+		OrderID: order.ID, UserID: order.UserID, Amount: order.Amount, Currency: order.Currency, DiscountAmount: order.Discount, Language: language,
 	}
 	for _, box := range order.GiftBoxes {
 		data.GiftBoxesAmount += box.Price

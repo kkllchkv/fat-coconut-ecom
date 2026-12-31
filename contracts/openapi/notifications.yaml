@@ -71,7 +71,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -82,7 +82,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -93,7 +93,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/admin/letters/{id}/retry:
     post:
@@ -122,7 +122,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -133,7 +133,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '404':
           description: Письма нет
@@ -144,7 +144,7 @@ paths:
               example:
                 error:
                   code: letter_not_found
-                  message: Письма нет
+                  message: Letter not found
                   details: {}
         '409':
           description: Повторить можно только письмо в статусе FAILED
@@ -155,7 +155,7 @@ paths:
               example:
                 error:
                   code: letter_not_failed
-                  message: Повторить можно только письмо в статусе FAILED
+                  message: Only a FAILED letter can be sent again
                   details: {}
 components:
   securitySchemes:

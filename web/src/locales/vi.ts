@@ -1,0 +1,107 @@
+import type { Dictionary } from './en'
+
+export const vi: Dictionary = {
+  nav: { menu: 'Menu chính', orders: 'Đơn hàng', gift: 'Hộp quà', cart: 'Giỏ hàng', login: 'Đăng nhập', logout: 'Đăng xuất', admin: 'Admin', language: 'Ngôn ngữ' },
+  common: {
+    loading: 'Đang tải…', retry: 'Thử lại', close: 'Đóng', cancel: 'Để sau', undo: 'Hoàn tác',
+    notFound: 'Không có trang này', openCatalog: 'Xem đồ uống', total: 'Tổng cộng',
+  },
+  auth: {
+    login: 'Đăng nhập', register: 'Tạo tài khoản', email: 'Email', password: 'Mật khẩu', passwordHint: 'Ít nhất 8 ký tự',
+    signIn: 'Đăng nhập', signUp: 'Tạo tài khoản', noAccount: 'Chưa có tài khoản?', haveAccount: 'Đã có tài khoản?',
+    toRegister: 'Tạo tài khoản', toLogin: 'Đăng nhập',
+  },
+  password: {
+    forgot: 'Quên mật khẩu?', send: 'Gửi liên kết cho tôi', back: 'Quay lại đăng nhập', reset: 'Đặt mật khẩu mới', new: 'Mật khẩu mới', save: 'Lưu mật khẩu',
+    sent: (email) => `Nếu ${email} đã có tài khoản, chúng tôi đã gửi liên kết đến địa chỉ này. Liên kết có hiệu lực trong 15 phút.`,
+    expired: 'Liên kết đã được sử dụng hoặc đã hết hạn.', again: 'Lấy liên kết mới', changed: 'Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.',
+  },
+  catalog: {
+    title: 'Dừa béo.', subtitle: 'Vị thanh.', loading: 'Đang tải đồ uống…',
+    volume: (ml) => `${ml} ml`, soldOut: 'hết hàng', left: (n) => `còn ${n}`,
+    details: (name) => `Chi tiết: ${name}`,
+    add: 'Thêm vào giỏ', addNamed: (name) => `Thêm vào giỏ: ${name}`,
+    quantity: (name) => `Số lượng: ${name}`, less: 'Bớt một', more: 'Thêm một',
+  },
+  review: {
+    title: 'Đánh giá', empty: 'Chưa có đánh giá', rating: 'Điểm của bạn', stars: (n) => `${n} trên 5`, average: (n) => `Điểm trung bình ${n} trên 5,`,
+    count: (n) => `${n} đánh giá`, text: 'Bạn thấy đồ uống này thế nào?', photo: 'Thả ảnh vào đây hoặc bấm để chọn',
+    photoAlt: 'Ảnh trong đánh giá', photoRemove: 'Bỏ ảnh', send: 'Gửi đánh giá', sending: 'Đang gửi…', chooseRating: 'Hãy chọn điểm.',
+    saved: 'Cảm ơn bạn đã đánh giá', remove: 'Xóa đánh giá', removed: 'Đã xóa đánh giá', write: 'Viết đánh giá',
+  },
+  kind: { pure: 'Nguyên chất', fruit: 'Có nước ép', sparkling: 'Có ga', dessert: 'Tráng miệng' },
+  filters: {
+    title: 'Bộ lọc', search: 'Tìm đồ uống', suggestions: 'Gợi ý', kind: 'Loại', inStock: 'Còn hàng', price: 'Giá',
+    priceFrom: 'Giá từ', priceTo: 'Giá đến', sort: 'Sắp xếp', reset: 'Xóa bộ lọc',
+    found: (n) => (n === 0 ? 'Không tìm thấy gì' : `${n} đồ uống`),
+  },
+  sort: { '': 'Phù hợp nhất', price_asc: 'Giá thấp nhất', price_desc: 'Giá cao nhất', name: 'Tên' },
+  gift: {
+    link: 'Tạo hộp quà', title: 'Hộp quà', edit: 'Sửa hộp quà', name: (n) => `Hộp quà ${n} chai`,
+    hint: 'Kéo chai vào hộp hoặc chỉ cần bấm vào chai.', shelf: 'Đồ uống', box: 'Hộp', size: 'Cỡ hộp',
+    sizeOption: (n, price) => `${n} chai, ${price}`, message: 'Thiệp', slot: (n) => `Ô ${n}`,
+    add: (name) => `Cho vào hộp: ${name}`, noRoom: 'Hộp đã đầy',
+    removed: (name) => `Đã bỏ: ${name}`, shrunk: (n) => `Số chai không vừa hộp: ${n}`,
+    left: (n) => `Cần thêm ${n} chai`, tooMany: (n) => `Đơn hàng đã có ${n} hộp quà`,
+    save: 'Lưu', saved: 'Đã sửa hộp quà', added: 'Đã thêm hộp quà vào giỏ',
+    instructions: 'Phím cách nhấc chai lên, phím mũi tên chuyển chai giữa các ô, phím cách đặt xuống, Escape để hủy. Enter đặt chai vào ô trống đầu tiên.',
+    lifted: (name) => `Đã nhấc: ${name}`, outside: 'Ngoài hộp', dropped: (place) => `Đã đặt xuống. ${place}`, cancelled: 'Đã hủy di chuyển',
+  },
+  promo: {
+    label: 'Mã giảm giá', apply: 'Áp dụng', without: 'Bỏ mã', applied: (code) => `Đã áp dụng mã ${code}.`,
+    minAmount: (sum) => `Mã này áp dụng cho đơn hàng từ ${sum}.`,
+    reason: {
+      unknown: 'Không có mã giảm giá này.', expired: 'Mã giảm giá đã hết hạn.', exhausted: 'Mã giảm giá đã hết lượt sử dụng.',
+      already_used: 'Bạn đã dùng mã giảm giá này rồi.', min_amount: 'Đơn hàng chưa đủ giá trị để dùng mã này.',
+    },
+  },
+  cart: {
+    title: 'Giỏ hàng', empty: 'Giỏ hàng trống', choose: 'Chọn đồ uống', loading: 'Đang tải giỏ hàng…',
+    product: 'Sản phẩm', edit: 'Sửa', subtotal: 'Tiền hàng', discount: 'Giảm giá', removed: (name) => `Đã bỏ: ${name}`,
+    priceChanged: (sum) => `Giá đã thay đổi. Đơn hàng bây giờ là ${sum}, hãy kiểm tra lại giỏ hàng.`,
+    shortage: (name, n) => `${name}: chỉ còn ${n}. Hãy chọn ít chai hơn.`,
+    remove: 'Xóa', removeNamed: (name) => `Xóa: ${name}`,
+    checkout: 'Đặt hàng', checkoutLogin: 'Đăng nhập và đặt hàng', busy: 'Đang đặt hàng…',
+  },
+  orders: { title: 'Đơn hàng', empty: 'Chưa có đơn hàng', loading: 'Đang tải đơn hàng…', more: 'Xem thêm' },
+  status: {
+    PENDING_PAYMENT: 'Chờ thanh toán', PAID: 'Đã thanh toán', PAYMENT_FAILED: 'Chưa thanh toán',
+    CANCELLED: 'Đã hủy', PARTIALLY_REFUNDED: 'Đã hoàn một phần tiền', REFUNDED: 'Đã hoàn tiền',
+  },
+  order: {
+    title: (id) => `Đơn hàng ${id}`, notFound: 'Không có đơn hàng này', mine: 'Đơn hàng của tôi', loading: 'Đang tải đơn hàng…',
+    line: (name, n) => `${name} × ${n}`,
+    paid: 'Cảm ơn bạn! Chúng tôi đang đóng gói dừa cho bạn.', failed: 'Thanh toán không thành công.', notCharged: 'Bạn chưa bị trừ tiền.',
+    again: 'Tạo đơn hàng mới', payHint: 'Nếu bạn đã thanh toán, trạng thái sẽ tự cập nhật.',
+    pay: (sum) => `Thanh toán ${sum}`, preparing: 'Đang chuẩn bị trang thanh toán…', updating: 'Ngân hàng đã trả lời, đang cập nhật đơn hàng…',
+    processing: 'Ngân hàng đang xử lý thanh toán. Bạn không cần trả tiền lần nữa.', review: 'Thanh toán mất nhiều thời gian hơn bình thường. Chúng tôi đang kiểm tra.',
+    declined: (until) => `Bạn có thể thử lại đến ${until}.`, retry: 'Thử lại',
+    cancelled: 'Đơn hàng đã bị hủy.',
+    cancel: 'Hủy đơn hàng', cancelTitle: 'Hủy đơn hàng này?', cancelText: 'Nếu bạn đang thanh toán, tiền sẽ được trả về thẻ của bạn.',
+    cancelConfirm: 'Có, hủy đơn', cancelDone: 'Đã hủy đơn hàng', refunded: (sum) => `Chúng tôi đã hoàn lại ${sum}.`,
+    refunds: 'Hoàn tiền', refundKind: {
+      requested: 'Theo yêu cầu của bạn', order_cancelled: 'Hủy đơn hàng', extra_payment: 'Thanh toán thừa', amount_mismatch: 'Sai số tiền',
+    },
+    refundStatus: { PENDING: 'Đang chuyển', SUCCEEDED: 'Đã hoàn', FAILED: 'Không thành công' },
+  },
+  failure: {
+    card_declined: 'Ngân hàng đã từ chối thẻ.', insufficient_funds: 'Thẻ không đủ tiền.',
+    authentication_failed: 'Mã của ngân hàng không đúng.', expired: 'Đã hết thời gian thanh toán.',
+    gateway_unavailable: 'Hệ thống thanh toán không trả lời.', amount_mismatch: 'Ngân hàng đã trừ sai số tiền, chúng tôi đang hoàn lại.',
+  },
+  errors: {
+    unknown: 'Đã xảy ra lỗi. Hãy tải lại trang.', email: 'Hãy kiểm tra lại địa chỉ email, có thể bạn đã gõ nhầm.',
+    password: 'Mật khẩu cần ít nhất 8 ký tự và không được quá dài.', validation: 'Hãy kiểm tra thông tin và thử lại.',
+    tooMany: (seconds) => `Bạn đã thử quá nhiều lần. Hãy thử lại sau ${seconds} giây.`,
+    photo: 'Không mở được ảnh này. Hãy thử ảnh khác, tối đa 25 megapixel.',
+    unavailable: 'Cửa hàng không phản hồi. Hãy thử lại sau một phút.',
+    byCode: {
+      network_error: 'Không kết nối được với cửa hàng. Hãy kiểm tra mạng và thử lại.',
+      invalid_credentials: 'Sai email hoặc mật khẩu.', email_taken: 'Email này đã có tài khoản. Hãy đăng nhập.',
+      photo_too_large: 'Ảnh lớn hơn 5 MB.', photo_not_supported: 'Hãy chọn ảnh JPEG, PNG hoặc WebP.',
+      review_exists: 'Bạn đã đánh giá đồ uống này rồi.', purchase_required: 'Chỉ người đã mua đồ uống này mới có thể đánh giá.',
+      order_not_cancellable: 'Đơn hàng đã được thanh toán hoặc đã đóng nên không thể hủy.',
+      payment_not_retryable: 'Không thể thanh toán đơn hàng này nữa.',
+    },
+  },
+}

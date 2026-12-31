@@ -26,13 +26,13 @@ func productFilter(r *http.Request) (service.ProductFilter, error) {
 	}
 	search := query.Get("q")
 	if !utf8.ValidString(search) || strings.ContainsRune(search, 0) || utf8.RuneCountInString(search) > maxQueryRunes {
-		return f, service.ValidationError{Field: "q", Reason: "не длиннее " + strconv.Itoa(maxQueryRunes) + " символов"}
+		return f, service.ValidationError{Field: "q", Reason: "at most " + strconv.Itoa(maxQueryRunes) + " characters"}
 	}
 	f.Words = strings.Fields(search)
 	f.Kinds = slices.Compact(slices.Sorted(slices.Values(query["kind"])))
 	for _, kind := range f.Kinds {
 		if !slices.Contains(service.Kinds, kind) {
-			return f, service.ValidationError{Field: "kind", Reason: "одно из: " + strings.Join(service.Kinds, ", ")}
+			return f, service.ValidationError{Field: "kind", Reason: "one of: " + strings.Join(service.Kinds, ", ")}
 		}
 	}
 	if f.MinPrice, err = priceParam(r, "min_price"); err != nil {
@@ -42,19 +42,20 @@ func productFilter(r *http.Request) (service.ProductFilter, error) {
 		return f, err
 	}
 	if f.MinPrice != nil && f.MaxPrice != nil && *f.MinPrice > *f.MaxPrice {
-		return f, service.ValidationError{Field: "max_price", Reason: "не меньше min_price"}
+		return f, service.ValidationError{Field: "max_price", Reason: "not less than min_price"}
 	}
 	switch query.Get("in_stock") {
 	case "true":
 		f.InStock = true
 	case "", "false":
 	default:
-		return f, service.ValidationError{Field: "in_stock", Reason: "true или false"}
+		return f, service.ValidationError{Field: "in_stock", Reason: "true or false"}
 	}
 	f.Sort = query.Get("sort")
 	if !slices.Contains(service.Sorts, f.Sort) {
-		return f, service.ValidationError{Field: "sort", Reason: "price_asc, price_desc или name"}
+		return f, service.ValidationError{Field: "sort", Reason: "price_asc, price_desc or name"}
 	}
+	f.Language = readLanguage(r)
 	return f, nil
 }
 
@@ -122,10 +123,11 @@ func (h *Handler) quoteCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validIDs(cart) {
-		writeServiceError(w, r, service.ValidationError{Field: "product_id", Reason: "слишком большое число"})
+		writeServiceError(w, r, service.ValidationError{Field: "product_id", Reason: "the number is too big"})
 		return
 	}
-	quote, err := h.svc.Quote(r.Context(), cart)
+	language := readLanguage(r)
+	quote, err := h.svc.Quote(r.Context(), cart, language)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -149,5 +151,6 @@ func (h *Handler) quoteCart(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	localized(w, language)
 	writeJSON(w, http.StatusOK, out)
 }

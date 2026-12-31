@@ -44,14 +44,14 @@ type ReviewRepository interface {
 }
 
 func (s *Service) Reviews(ctx context.Context, productID, limit, offset int) ([]Review, int, error) {
-	if _, err := s.repo.Product(ctx, productID); err != nil {
+	if _, err := s.repo.Product(ctx, productID, "en"); err != nil {
 		return nil, 0, err
 	}
 	return s.repo.Reviews(ctx, productID, limit, offset)
 }
 
 func (s *Service) MyReview(ctx context.Context, userID string, productID int) (*Review, bool, error) {
-	if _, err := s.repo.Product(ctx, productID); err != nil {
+	if _, err := s.repo.Product(ctx, productID, "en"); err != nil {
 		return nil, false, err
 	}
 	return s.repo.MyReview(ctx, userID, productID)
@@ -61,11 +61,11 @@ func (s *Service) MyReview(ctx context.Context, userID string, productID int) (*
 func (s *Service) CreateReview(ctx context.Context, in NewReview) (Review, error) {
 	in.Text = strings.TrimSpace(in.Text)
 	if in.Rating < 1 || in.Rating > 5 {
-		return Review{}, ValidationError{Field: "rating", Reason: "число от 1 до 5"}
+		return Review{}, ValidationError{Field: "rating", Reason: "a number from 1 to 5"}
 	}
 	// PostgreSQL не хранит нулевой символ и испорченный UTF-8.
 	if utf8.RuneCountInString(in.Text) > maxReviewLength || !utf8.ValidString(in.Text) || strings.ContainsRune(in.Text, 0) {
-		return Review{}, ValidationError{Field: "text", Reason: "до 1000 символов"}
+		return Review{}, ValidationError{Field: "text", Reason: "up to 1000 characters"}
 	}
 	existing, purchased, err := s.MyReview(ctx, in.UserID, in.ProductID)
 	switch {

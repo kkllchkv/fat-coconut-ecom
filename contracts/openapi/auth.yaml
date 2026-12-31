@@ -35,7 +35,7 @@ paths:
               example:
                 error:
                   code: email_taken
-                  message: Email уже занят
+                  message: The email is taken
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -46,7 +46,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/auth/login:
     post:
@@ -80,7 +80,7 @@ paths:
               example:
                 error:
                   code: invalid_credentials
-                  message: Неверный email или пароль
+                  message: Wrong email or password
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -91,7 +91,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
         '429':
           description: 'Слишком много попыток входа. details.retry_after: через сколько секунд повторить'
@@ -102,7 +102,7 @@ paths:
               example:
                 error:
                   code: too_many_attempts
-                  message: Слишком много попыток входа
+                  message: Too many sign-in attempts
                   details: {}
           headers:
             Retry-After:
@@ -140,7 +140,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Cookie нет или она истекла
+                  message: The cookie is missing or expired
                   details: {}
   /api/auth/logout:
     post:
@@ -171,7 +171,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
     patch:
       operationId: updateMe
@@ -203,7 +203,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -214,7 +214,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/auth/password-reset:
     post:
@@ -246,7 +246,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
         '503':
           description: Redis недоступен. Ответ одинаков для любых email
@@ -257,7 +257,7 @@ paths:
               example:
                 error:
                   code: temporarily_unavailable
-                  message: Ссылку сейчас не создать
+                  message: Try again in a minute
                   details: {}
       description: Ссылка придёт письмом. На один email не больше 3 писем за 15 минут, лишние запросы
         тоже получают 202, но письма не будет
@@ -295,7 +295,7 @@ paths:
               example:
                 error:
                   code: reset_link_expired
-                  message: Ссылка уже использована или устарела
+                  message: The link has been used or has expired
                   details: {}
         '422':
           description: Запрос не прошёл проверку. Ссылка при этом остаётся рабочей
@@ -306,7 +306,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
         '503':
           description: Redis недоступен
@@ -317,7 +317,7 @@ paths:
               example:
                 error:
                   code: temporarily_unavailable
-                  message: Ссылку сейчас не проверить
+                  message: Try again in a minute
                   details: {}
   /healthz:
     get:

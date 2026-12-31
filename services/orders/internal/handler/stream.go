@@ -32,7 +32,7 @@ func (h *Handler) orderEvents(w http.ResponseWriter, r *http.Request, userID str
 	changes, err := h.live.Subscribe(r.Context(), order.ID)
 	if err != nil {
 		slog.Warn("redis: живые обновления недоступны", "error", err)
-		writeError(w, http.StatusServiceUnavailable, "live_updates_unavailable", "Живые обновления недоступны, опрашивайте заказ", nil)
+		writeError(w, http.StatusServiceUnavailable, "live_updates_unavailable", "Live updates are unavailable, poll the order instead", nil)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

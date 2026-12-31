@@ -70,7 +70,7 @@ func convert[A, B any](in []A, f func(A) B) []B {
 func (h *Handler) adminPayment(w http.ResponseWriter, r *http.Request) {
 	orderID := r.URL.Query().Get("order_id")
 	if !events.IsUUID(orderID) {
-		invalid(w, "order_id", "нужен UUID")
+		invalid(w, "order_id", "a UUID is required")
 		return
 	}
 	h.writeAdminPayment(w, r, service.ByOrder(orderID))
@@ -111,7 +111,7 @@ func (h *Handler) createRefund(w http.ResponseWriter, r *http.Request) {
 	}
 	key := r.Header.Get("Idempotency-Key")
 	if !events.IsUUID(key) {
-		invalid(w, "Idempotency-Key", "нужен заголовок с UUID")
+		invalid(w, "Idempotency-Key", "a header with a UUID is required")
 		return
 	}
 	var in struct {
@@ -121,7 +121,7 @@ func (h *Handler) createRefund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Amount < 1 {
-		invalid(w, "amount", "нужна сумма в копейках больше нуля")
+		invalid(w, "amount", "an amount in kopecks above zero is required")
 		return
 	}
 	refund, created, err := h.svc.Refund(r.Context(), id, key, in.Amount)
@@ -156,7 +156,7 @@ func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Action != "accept" && in.Action != "refund" {
-		invalid(w, "action", "accept или refund")
+		invalid(w, "action", "accept or refund")
 		return
 	}
 	if err := h.svc.Resolve(r.Context(), id, in.Action == "accept"); err != nil {
@@ -183,7 +183,7 @@ func (h *Handler) reconcile(w http.ResponseWriter, r *http.Request) {
 		from = in.From.UTC()
 	}
 	if !from.Before(to) || to.Sub(from) > 31*24*time.Hour {
-		invalid(w, "from", "период должен быть больше нуля и не длиннее 31 дня")
+		invalid(w, "from", "the period must be above zero and at most 31 days")
 		return
 	}
 	report, err := h.svc.Reconcile(r.Context(), from, to)

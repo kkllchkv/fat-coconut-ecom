@@ -152,11 +152,11 @@ func orderFilter(r *http.Request) (service.OrderFilter, error) {
 	f := service.OrderFilter{Statuses: query["status"], Prefix: strings.ToLower(strings.TrimSpace(query.Get("q"))), Sort: query.Get("sort")}
 	for _, status := range f.Statuses {
 		if !slices.Contains(service.Statuses, service.Status(status)) {
-			return f, service.ValidationError{Field: "status", Reason: "такого статуса нет"}
+			return f, service.ValidationError{Field: "status", Reason: "no such status"}
 		}
 	}
 	if !idPrefix.MatchString(f.Prefix) {
-		return f, service.ValidationError{Field: "q", Reason: "начало номера заказа или покупателя"}
+		return f, service.ValidationError{Field: "q", Reason: "the start of an order or customer number"}
 	}
 	if f.Sort == "" {
 		f.Sort = service.OrderSorts[0]
@@ -171,7 +171,7 @@ func orderFilter(r *http.Request) (service.OrderFilter, error) {
 		}
 		value, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return f, service.ValidationError{Field: name, Reason: "время в формате RFC 3339"}
+			return f, service.ValidationError{Field: name, Reason: "a time in RFC 3339 format is required"}
 		}
 		*target = &value
 	}

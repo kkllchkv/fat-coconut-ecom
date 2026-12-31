@@ -66,11 +66,11 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	filter := service.Filter{Status: query.Get("status"), UserID: query.Get("user_id")}
 	if filter.Status != "" && !slices.Contains(statuses, service.Status(filter.Status)) {
-		invalid(w, "status", "такого статуса нет")
+		invalid(w, "status", "no such status")
 		return
 	}
 	if filter.UserID != "" && !events.IsUUID(filter.UserID) {
-		invalid(w, "user_id", "нужен UUID")
+		invalid(w, "user_id", "a UUID is required")
 		return
 	}
 	var ok bool
@@ -123,11 +123,11 @@ func (h *Handler) withAdmin(next http.HandlerFunc) http.HandlerFunc {
 		scheme, raw, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		user, err := h.tokens.Verify(raw)
 		if !strings.EqualFold(scheme, "Bearer") || err != nil {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "Нет токена, он неверный или истёк", nil)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "The token is missing, wrong or expired", nil)
 			return
 		}
 		if !user.Admin {
-			writeError(w, http.StatusForbidden, "forbidden", "Нужна роль администратора", nil)
+			writeError(w, http.StatusForbidden, "forbidden", "The admin role is required", nil)
 			return
 		}
 		next(w, r)
@@ -141,24 +141,24 @@ func intParam(w http.ResponseWriter, r *http.Request, name string, fallback, low
 	}
 	value, err := strconv.Atoi(raw)
 	if err != nil || value < low || value > high {
-		invalid(w, name, "число от "+strconv.Itoa(low)+" до "+strconv.Itoa(high))
+		invalid(w, name, "a number from "+strconv.Itoa(low)+" to "+strconv.Itoa(high))
 		return 0, false
 	}
 	return value, true
 }
 
 func invalid(w http.ResponseWriter, field, reason string) {
-	writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку", map[string]any{"field": field, "reason": reason})
+	writeError(w, http.StatusUnprocessableEntity, "validation_error", "The request is not valid", map[string]any{"field": field, "reason": reason})
 }
 
 func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		writeError(w, http.StatusNotFound, "letter_not_found", "Письма нет", nil)
+		writeError(w, http.StatusNotFound, "letter_not_found", "Letter not found", nil)
 	case errors.Is(err, service.ErrNotFailed):
-		writeError(w, http.StatusConflict, "letter_not_failed", "Повторить можно только письмо в статусе FAILED", nil)
+		writeError(w, http.StatusConflict, "letter_not_failed", "Only a FAILED letter can be sent again", nil)
 	default:
 		slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "Внутренняя ошибка", nil)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Internal error", nil)
 	}
 }

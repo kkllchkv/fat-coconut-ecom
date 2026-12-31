@@ -1,32 +1,38 @@
 import { ApiError } from './api'
-import { ru } from './locales/ru'
+import { useLanguage } from './language'
+import { en, type Dictionary } from './locales/en'
+import { vi } from './locales/vi'
 
-const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', trailingZeroDisplay: 'stripIfInteger' })
-const dates = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
-const days = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })
-const numbers = new Intl.NumberFormat('ru-RU')
-const times = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
-
-const i18n = {
-  t: ru,
-  money: (kopecks: number) => rubles.format(kopecks / 100),
-  date: (iso: string) => dates.format(new Date(iso)),
-  day: (iso: string) => days.format(new Date(iso)),
-  number: (value: number) => numbers.format(value),
-  time: (iso: string) => times.format(new Date(iso)),
-  errorText(error: unknown): string {
-    if (!(error instanceof ApiError)) return ru.errors.unknown
-    if (error.code === 'too_many_attempts') return ru.errors.tooMany(Number(error.details.retry_after))
-    const known = ru.errors.byCode[error.code]
-    if (known) return known
-    if (error.code !== 'validation_error') return ru.errors.unavailable
-    if (error.details.field === 'email') return ru.errors.email
-    if (error.details.field === 'password') return ru.errors.password
-    if (error.details.field === 'photo') return ru.errors.photo
-    return ru.errors.validation
-  },
+// Цены остаются в рублях, меняется только запись: ₽1,234.50 или 1.234,50 ₽.
+function create(t: Dictionary, locale: string) {
+  const rubles = new Intl.NumberFormat(locale, { style: 'currency', currency: 'RUB', currencyDisplay: 'narrowSymbol', trailingZeroDisplay: 'stripIfInteger' })
+  const dates = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+  const days = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' })
+  const times = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
+  const numbers = new Intl.NumberFormat(locale)
+  return {
+    t,
+    money: (kopecks: number) => rubles.format(kopecks / 100),
+    date: (iso: string) => dates.format(new Date(iso)),
+    day: (iso: string) => days.format(new Date(iso)),
+    time: (iso: string) => times.format(new Date(iso)),
+    number: (value: number) => numbers.format(value),
+    errorText(error: unknown): string {
+      if (!(error instanceof ApiError)) return t.errors.unknown
+      if (error.code === 'too_many_attempts') return t.errors.tooMany(Number(error.details.retry_after))
+      const known = t.errors.byCode[error.code]
+      if (known) return known
+      if (error.code !== 'validation_error') return t.errors.unavailable
+      if (error.details.field === 'email') return t.errors.email
+      if (error.details.field === 'password') return t.errors.password
+      if (error.details.field === 'photo') return t.errors.photo
+      return t.errors.validation
+    },
+  }
 }
 
-export const useI18n = () => i18n
+const languages = { en: create(en, 'en-GB'), vi: create(vi, 'vi-VN') }
+
+export const useI18n = () => languages[useLanguage()]
 
 export const shortId = (id: string) => id.slice(0, 8)

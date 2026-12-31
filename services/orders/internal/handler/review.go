@@ -73,7 +73,7 @@ func (h *Handler) createReview(w http.ResponseWriter, r *http.Request, userID st
 			writePhotoTooLarge(w)
 			return
 		}
-		writeServiceError(w, r, service.ValidationError{Field: "body", Reason: "нужна форма multipart/form-data"})
+		writeServiceError(w, r, service.ValidationError{Field: "body", Reason: "a multipart/form-data body is required"})
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
@@ -109,7 +109,7 @@ func (h *Handler) createReview(w http.ResponseWriter, r *http.Request, userID st
 }
 
 func writePhotoTooLarge(w http.ResponseWriter) {
-	writeError(w, http.StatusRequestEntityTooLarge, "photo_too_large", "Фотография больше 5 МБ", nil)
+	writeError(w, http.StatusRequestEntityTooLarge, "photo_too_large", "The photo is larger than 5 MB", nil)
 }
 
 func (h *Handler) deleteReview(w http.ResponseWriter, r *http.Request, user token.User) {

@@ -118,7 +118,7 @@ func serve(ctx context.Context) error {
 			return svc.CancelOrder(ctx, o.EventID, o.OrderID)
 		}
 		return svc.CreatePayment(ctx, service.NewPayment{
-			EventID: o.EventID, OrderID: o.OrderID, UserID: o.UserID, Amount: *o.Amount, Currency: o.Currency,
+			EventID: o.EventID, OrderID: o.OrderID, UserID: o.UserID, Amount: *o.Amount, Currency: o.Currency, Language: o.Language,
 		})
 	})
 	var background sync.WaitGroup

@@ -140,6 +140,7 @@ func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Cache", string(products.Source))
+	localized(w, filter.Language)
 	out := productPage{page: page[productResponse]{Items: convert(products.Items, toProductResponse), Total: products.Total}}
 	if products.Prices != nil {
 		out.PriceRange = &priceRange{Min: products.Prices.Min, Max: products.Prices.Max}
@@ -148,19 +149,21 @@ func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getProduct(w http.ResponseWriter, r *http.Request) {
-	product, err := h.svc.Product(r.Context(), productID(r))
+	language := readLanguage(r)
+	product, err := h.svc.Product(r.Context(), productID(r), language)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
 	w.Header().Set("X-Cache", string(product.Source))
+	localized(w, language)
 	writeJSON(w, http.StatusOK, toProductResponse(product))
 }
 
 func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request, userID string) {
 	key := r.Header.Get("Idempotency-Key")
 	if !events.IsUUID(key) {
-		writeServiceError(w, r, service.ValidationError{Field: "Idempotency-Key", Reason: "нужен заголовок с UUID"})
+		writeServiceError(w, r, service.ValidationError{Field: "Idempotency-Key", Reason: "a header with a UUID is required"})
 		return
 	}
 	var cart service.Cart
@@ -171,7 +174,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request, userID str
 		writeServiceError(w, r, service.ErrProductNotFound)
 		return
 	}
-	order, created, err := h.svc.CreateOrder(r.Context(), userID, key, cart)
+	order, created, err := h.svc.CreateOrder(r.Context(), userID, key, readLanguage(r), cart)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -245,7 +248,7 @@ func (h *Handler) withUser(next func(http.ResponseWriter, *http.Request, string)
 func (h *Handler) withAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return h.withToken(func(w http.ResponseWriter, r *http.Request, user token.User) {
 		if !user.Admin {
-			writeError(w, http.StatusForbidden, "forbidden", "Нужна роль администратора", nil)
+			writeError(w, http.StatusForbidden, "forbidden", "The admin role is required", nil)
 			return
 		}
 		next(w, r)
@@ -257,7 +260,7 @@ func (h *Handler) withToken(next func(http.ResponseWriter, *http.Request, token.
 		scheme, raw, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		user, err := h.tokens.Verify(raw)
 		if !strings.EqualFold(scheme, "Bearer") || err != nil {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "Нет токена, он неверный или истёк", nil)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "The token is missing, wrong or expired", nil)
 			return
 		}
 		next(w, r, user)
@@ -279,7 +282,7 @@ func intParam(r *http.Request, name string, fallback, low, high int) (int, error
 	}
 	value, err := strconv.Atoi(raw)
 	if err != nil || value < low || value > high {
-		return 0, service.ValidationError{Field: name, Reason: "число от " + strconv.Itoa(low) + " до " + strconv.Itoa(high)}
+		return 0, service.ValidationError{Field: name, Reason: "a number from " + strconv.Itoa(low) + " to " + strconv.Itoa(high)}
 	}
 	return value, nil
 }
@@ -324,46 +327,46 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	var productChanged service.ProductChangedError
 	switch {
 	case errors.As(err, &invalid):
-		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", "The request is not valid",
 			map[string]any{"field": invalid.Field, "reason": invalid.Reason})
 	case errors.Is(err, service.ErrNotPurchased):
-		writeError(w, http.StatusForbidden, "purchase_required", "Отзыв оставляет тот, кто купил товар", nil)
+		writeError(w, http.StatusForbidden, "purchase_required", "Only a customer who bought the product can review it", nil)
 	case errors.Is(err, service.ErrReviewExists):
-		writeError(w, http.StatusConflict, "review_exists", "Отзыв об этом товаре уже есть", nil)
+		writeError(w, http.StatusConflict, "review_exists", "You have already reviewed this product", nil)
 	case errors.Is(err, service.ErrReviewNotFound):
-		writeError(w, http.StatusNotFound, "review_not_found", "Отзыва нет", nil)
+		writeError(w, http.StatusNotFound, "review_not_found", "Review not found", nil)
 	case errors.Is(err, service.ErrPhotoNotFound):
-		writeError(w, http.StatusNotFound, "photo_not_found", "Фотографии нет", nil)
+		writeError(w, http.StatusNotFound, "photo_not_found", "Photo not found", nil)
 	case errors.Is(err, service.ErrPhotoType):
-		writeError(w, http.StatusUnsupportedMediaType, "photo_not_supported", "Подходят только JPEG, PNG и WebP", nil)
+		writeError(w, http.StatusUnsupportedMediaType, "photo_not_supported", "Only JPEG, PNG and WebP are supported", nil)
 	case errors.As(err, &outOfStock):
-		writeError(w, http.StatusConflict, "out_of_stock", "Недостаточно товара",
+		writeError(w, http.StatusConflict, "out_of_stock", "Not enough stock",
 			map[string]any{"product_id": outOfStock.ProductID, "available": outOfStock.Available})
 	case errors.As(err, &promo):
 		details := map[string]any{"reason": promo.Reason}
 		if promo.Reason == service.PromoMinAmount {
 			details["min_amount"] = promo.MinAmount
 		}
-		writeError(w, http.StatusConflict, "promo_code_rejected", "Промокод не подошёл", details)
+		writeError(w, http.StatusConflict, "promo_code_rejected", "The promo code does not apply", details)
 	case errors.As(err, &priceChanged):
-		writeError(w, http.StatusConflict, "price_changed", "Сумма заказа изменилась", map[string]any{"amount": priceChanged.Amount})
+		writeError(w, http.StatusConflict, "price_changed", "The order total has changed", map[string]any{"amount": priceChanged.Amount})
 	case errors.As(err, &productChanged):
-		writeError(w, http.StatusConflict, "product_changed", "Товар уже изменил кто-то другой",
+		writeError(w, http.StatusConflict, "product_changed", "Someone else has changed the product",
 			map[string]any{"product": toAdminProduct(productChanged.Current)})
 	case errors.Is(err, service.ErrPromoExists):
-		writeError(w, http.StatusConflict, "promo_code_exists", "Такой промокод уже есть", nil)
+		writeError(w, http.StatusConflict, "promo_code_exists", "The promo code already exists", nil)
 	case errors.Is(err, service.ErrPromoNotFound):
-		writeError(w, http.StatusNotFound, "promo_code_not_found", "Такого промокода нет", nil)
+		writeError(w, http.StatusNotFound, "promo_code_not_found", "Promo code not found", nil)
 	case errors.Is(err, service.ErrKeyReused):
-		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "Этот Idempotency-Key уже использован с другим заказом", nil)
+		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "This Idempotency-Key was used with another order", nil)
 	case errors.Is(err, service.ErrProductNotFound):
-		writeError(w, http.StatusNotFound, "product_not_found", "Товар не найден", nil)
+		writeError(w, http.StatusNotFound, "product_not_found", "Product not found", nil)
 	case errors.Is(err, service.ErrNotCancellable):
-		writeError(w, http.StatusConflict, "order_not_cancellable", "Заказ уже оплачен или закрыт", nil)
+		writeError(w, http.StatusConflict, "order_not_cancellable", "The order is already paid or closed", nil)
 	case errors.Is(err, service.ErrOrderNotFound):
-		writeError(w, http.StatusNotFound, "order_not_found", "Заказа нет или он чужой", nil)
+		writeError(w, http.StatusNotFound, "order_not_found", "Order not found", nil)
 	default:
 		slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "Внутренняя ошибка", nil)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Internal error", nil)
 	}
 }

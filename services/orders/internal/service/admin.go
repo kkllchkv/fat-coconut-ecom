@@ -89,11 +89,11 @@ const (
 func (s *Service) UpdateProduct(ctx context.Context, change ProductChange) (AdminProduct, error) {
 	switch {
 	case change.Price == nil && change.StockChange == 0:
-		return AdminProduct{}, ValidationError{Field: "price", Reason: "нужна новая цена или изменение остатка"}
+		return AdminProduct{}, ValidationError{Field: "price", Reason: "a new price or a stock change is required"}
 	case change.Price != nil && (*change.Price < minPrice || *change.Price > maxPrice):
-		return AdminProduct{}, ValidationError{Field: "price", Reason: "от 1 до 1 000 000 рублей"}
+		return AdminProduct{}, ValidationError{Field: "price", Reason: "from 1 to 1,000,000 rubles"}
 	case change.StockChange < -maxStockChange || change.StockChange > maxStockChange:
-		return AdminProduct{}, ValidationError{Field: "stock_change", Reason: "слишком большое изменение"}
+		return AdminProduct{}, ValidationError{Field: "stock_change", Reason: "the change is too big"}
 	}
 	return s.repo.UpdateProduct(ctx, change)
 }
@@ -110,19 +110,19 @@ func (s *Service) CreatePromoCode(ctx context.Context, p PromoCode) (PromoCode, 
 	}
 	switch {
 	case !promoPattern.MatchString(p.Code):
-		return invalid("code", "от 3 до 30 латинских букв, цифр, _ и -")
+		return invalid("code", "3 to 30 latin letters, digits, _ and -")
 	case (p.Percent == nil) == (p.FixedAmount == nil):
-		return invalid("percent", "нужно ровно одно: процент или сумма")
+		return invalid("percent", "exactly one is required: percent or fixed_amount")
 	case p.Percent != nil && (*p.Percent < 1 || *p.Percent > 100):
-		return invalid("percent", "от 1 до 100")
+		return invalid("percent", "from 1 to 100")
 	case p.FixedAmount != nil && (*p.FixedAmount < 1 || *p.FixedAmount > maxPrice):
-		return invalid("fixed_amount", "от копейки до 1 000 000 рублей")
+		return invalid("fixed_amount", "from 1 kopeck to 1,000,000 rubles")
 	case p.MinAmount < 0 || p.MinAmount > maxPrice:
-		return invalid("min_amount", "от 0 до 1 000 000 рублей")
+		return invalid("min_amount", "from 0 to 1,000,000 rubles")
 	case p.MaxUses != nil && (*p.MaxUses < 1 || *p.MaxUses > maxPromoUses):
-		return invalid("max_uses", "от 1 до 1 000 000")
+		return invalid("max_uses", "from 1 to 1,000,000")
 	case p.EndsAt != nil && !p.EndsAt.After(p.StartsAt):
-		return invalid("ends_at", "позже начала")
+		return invalid("ends_at", "later than the start")
 	}
 	return s.repo.CreatePromoCode(ctx, p)
 }

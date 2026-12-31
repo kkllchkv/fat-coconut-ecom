@@ -1,6 +1,8 @@
 // Запросы к магазину по контрактам из contracts/openapi.
 
-export type User = { id: string; email: string; role: 'customer' | 'admin'; language: 'en' | 'vi' }
+import { currentLanguage, type Language } from './language'
+
+export type User = { id: string; email: string; role: 'customer' | 'admin'; language: Language }
 
 export type Product = {
   id: number
@@ -106,6 +108,7 @@ async function send(method: string, path: string, body?: unknown, headers: Recor
     response = await fetch(path, {
       method,
       headers: {
+        'Accept-Language': currentLanguage(),
         ...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...headers,
@@ -177,9 +180,11 @@ export async function login(email: string, password: string): Promise<User> {
 }
 
 export async function register(email: string, password: string): Promise<User> {
-  await send('POST', '/api/auth/register', { email, password })
+  await send('POST', '/api/auth/register', { email, password, language: currentLanguage() })
   return login(email, password)
 }
+
+export const saveLanguage = (language: Language): Promise<User> => sendAsUser('PATCH', '/api/auth/me', { language })
 
 export async function logout() {
   await send('POST', '/api/auth/logout')

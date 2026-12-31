@@ -35,7 +35,7 @@ var (
 	ErrNotFound  = errors.New("письма нет")
 	ErrNotFailed = errors.New("письмо не в статусе FAILED")
 	// ErrRejected: почтовый сервер отказал навсегда, повторять бесполезно.
-	ErrRejected = errors.New("почта отказалась принять письмо")
+	ErrRejected = errors.New("the mail server rejected the letter")
 )
 
 type Recipient struct {
@@ -149,7 +149,7 @@ func (s *Service) deliver(ctx context.Context, l *Letter, to *Recipient, now tim
 		return
 	}
 	l.Attempts++
-	err := errors.New("адрес покупателя ещё не известен")
+	err := errors.New("the customer address is not known yet")
 	if to != nil {
 		l.Email = &to.Email
 		err = s.mailer.Send(ctx, s.render(*l, *to))

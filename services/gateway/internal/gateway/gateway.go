@@ -50,6 +50,7 @@ type NewSession struct {
 	UserID     string
 	Amount     int64
 	Currency   string
+	Language   string // язык страницы оплаты
 	ReturnURL  string
 	WebhookURL string
 }

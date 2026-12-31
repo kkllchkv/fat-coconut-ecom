@@ -33,7 +33,7 @@ func NewClient(baseURL, apiKey, webhookURL string, timeout time.Duration) *Clien
 
 func (c *Client) CreateSession(ctx context.Context, p service.Payment, a service.Attempt, returnURL string) (service.Session, error) {
 	return c.session(ctx, http.MethodPost, "/v1/sessions", a.ID, map[string]any{
-		"payment_id": a.ID, "user_id": p.UserID, "amount": p.Amount, "currency": p.Currency,
+		"payment_id": a.ID, "user_id": p.UserID, "amount": p.Amount, "currency": p.Currency, "language": p.Language,
 		"return_url": returnURL, "webhook_url": c.webhookURL,
 	})
 }

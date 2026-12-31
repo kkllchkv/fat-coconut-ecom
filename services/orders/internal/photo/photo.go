@@ -35,16 +35,16 @@ func Normalize(file []byte) ([]byte, error) {
 		return nil, service.ErrPhotoType
 	}
 	if err != nil || config.Width <= 0 || config.Height <= 0 {
-		return nil, broken("файл повреждён")
+		return nil, broken("the file is damaged")
 	}
 	if config.Width > maxPixels/config.Height {
-		return nil, broken("больше 25 мегапикселей")
+		return nil, broken("more than 25 megapixels")
 	}
 	slots <- struct{}{}
 	defer func() { <-slots }()
 	source, _, err := image.Decode(bytes.NewReader(file))
 	if err != nil {
-		return nil, broken("файл повреждён")
+		return nil, broken("the file is damaged")
 	}
 
 	size := source.Bounds().Size()

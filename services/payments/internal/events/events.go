@@ -65,6 +65,7 @@ type Order struct {
 	UserID   string `json:"user_id"`
 	Amount   *int64 `json:"amount"`
 	Currency string `json:"currency"`
+	Language string `json:"language"` // в старых событиях пусто
 }
 
 // ErrUnknownType значит, что событие нас не касается. Это не ошибка данных.
@@ -98,6 +99,9 @@ func ParseOrder(value []byte) (Order, error) {
 	}
 	if e.EventType == OrderCreated && (order.Amount == nil || *order.Amount < 0 || order.Currency != "RUB") {
 		return Order{}, errors.New("неверные amount или currency")
+	}
+	if order.Language != "vi" {
+		order.Language = "en"
 	}
 	order.EventID, order.Type = e.EventID, e.EventType
 	return order, nil

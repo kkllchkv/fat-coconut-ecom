@@ -96,7 +96,7 @@ export function CartPage() {
             <div className="line-name">
               <strong>{t.gift.name(box.size)}</strong>
               <p className="muted">{box.products.map((p) => p.name.replace('FatCoconut ', '')).join(', ')}</p>
-              {box.message && <p className="card-text" data-testid="box-message">«{box.message}»</p>}
+              {box.message && <p className="card-text" data-testid="box-message">“{box.message}”</p>}
             </div>
             <span className="line-sum">{money(box.products.reduce((sum, p) => sum + p.price, box.price))}</span>
             <Link to={`/gift/${i}`} data-testid="edit-box">{t.cart.edit}</Link>

@@ -5,7 +5,6 @@ import (
 	"crypto/subtle"
 	_ "embed"
 	"errors"
-	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -92,49 +91,53 @@ func (h *Handler) toResponse(s gateway.Session) sessionResponse {
 func (h *Handler) createSession(w http.ResponseWriter, r *http.Request) {
 	key := r.Header.Get("Idempotency-Key")
 	if !uuidPattern.MatchString(key) {
-		invalid(w, "Idempotency-Key", "нужен заголовок с UUID")
+		invalid(w, "Idempotency-Key", "a header with a UUID is required")
 		return
 	}
-	var in struct {
+	request := struct {
 		PaymentID  string `json:"payment_id"`
 		UserID     string `json:"user_id"`
 		Amount     *int64 `json:"amount"`
 		Currency   string `json:"currency"`
+		Language   string `json:"language"`
 		ReturnURL  string `json:"return_url"`
 		WebhookURL string `json:"webhook_url"`
-	}
-	if !readJSON(w, r, &in) {
+	}{Language: "en"}
+	if !readJSON(w, r, &request) {
 		return
 	}
 	switch {
-	case !uuidPattern.MatchString(in.PaymentID):
-		invalid(w, "payment_id", "нужен UUID")
+	case !uuidPattern.MatchString(request.PaymentID):
+		invalid(w, "payment_id", "a UUID is required")
 		return
-	case !uuidPattern.MatchString(in.UserID):
-		invalid(w, "user_id", "нужен UUID")
+	case !uuidPattern.MatchString(request.UserID):
+		invalid(w, "user_id", "a UUID is required")
 		return
-	case in.Amount == nil || *in.Amount < 0:
-		invalid(w, "amount", "нужна сумма в копейках")
+	case request.Amount == nil || *request.Amount < 0:
+		invalid(w, "amount", "an amount in kopecks is required")
 		return
-	case in.Currency != "RUB":
-		invalid(w, "currency", "принимаются только RUB")
+	case request.Currency != "RUB":
+		invalid(w, "currency", "only RUB is accepted")
 		return
-	case !isHTTPURL(in.ReturnURL):
-		invalid(w, "return_url", "нужен адрес http или https")
+	case request.Language != "en" && request.Language != "vi":
+		invalid(w, "language", "en or vi")
 		return
-	case !isHTTPURL(in.WebhookURL):
-		invalid(w, "webhook_url", "нужен адрес http или https")
+	case !isHTTPURL(request.ReturnURL):
+		invalid(w, "return_url", "an http or https URL is required")
+		return
+	case !isHTTPURL(request.WebhookURL):
+		invalid(w, "webhook_url", "an http or https URL is required")
 		return
 	}
 
-	scenario := h.gw.Scenario(in.UserID).CreateSession
+	scenario := h.gw.Scenario(request.UserID).CreateSession
 	if scenario == "http_500" {
-		writeError(w, http.StatusInternalServerError, "internal_error", "Сбой по сценарию http_500", nil)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Failure from the http_500 scenario", nil)
 		return
 	}
 	session, created := h.gw.Create(key, gateway.NewSession{
-		PaymentID: in.PaymentID, UserID: in.UserID, Amount: *in.Amount, Currency: in.Currency,
-		ReturnURL: in.ReturnURL, WebhookURL: in.WebhookURL,
+		PaymentID: request.PaymentID, UserID: request.UserID, Amount: *request.Amount, Currency: request.Currency,
+		ReturnURL: request.ReturnURL, WebhookURL: request.WebhookURL, Language: request.Language,
 	})
 	if !created {
 		writeJSON(w, http.StatusOK, h.toResponse(session))
@@ -156,7 +159,7 @@ func (h *Handler) sessionBy(action func(id string) (gateway.Session, error)) htt
 	return func(w http.ResponseWriter, r *http.Request) {
 		session, err := action(r.PathValue("id"))
 		if err != nil {
-			writeError(w, http.StatusNotFound, "session_not_found", "Сессия не найдена", nil)
+			writeError(w, http.StatusNotFound, "session_not_found", "Session not found", nil)
 			return
 		}
 		writeJSON(w, http.StatusOK, h.toResponse(session))
@@ -164,24 +167,27 @@ func (h *Handler) sessionBy(action func(id string) (gateway.Session, error)) htt
 }
 
 type pageData struct {
+	texts
 	Amount, Error, Message string
 	CodeURL                string // адрес окна подтверждения, если оно нужно
 }
 
 func (h *Handler) showPayPage(w http.ResponseWriter, r *http.Request) {
 	session, err := h.gw.Session(r.PathValue("id"))
+	t := in(session.Language)
 	switch {
 	case err != nil:
-		writePage(w, http.StatusNotFound, payPage, pageData{Message: "Такой оплаты нет."})
+		writePage(w, http.StatusNotFound, payPage, pageData{texts: t, Message: t.NotFound})
 	case session.Status != gateway.StatusOpen:
-		writePage(w, http.StatusOK, payPage, pageData{Message: closedMessage(session.Status)})
+		writePage(w, http.StatusOK, payPage, pageData{texts: t, Message: t.closed(session.Status)})
 	default:
 		writePage(w, http.StatusOK, payPage, openPage(session))
 	}
 }
 
 func openPage(s gateway.Session) pageData {
-	data := pageData{Amount: rubles(s.Amount)}
+	t := in(s.Language)
+	data := pageData{texts: t, Amount: t.money(s.Amount)}
 	if s.ThreeDS {
 		data.CodeURL = "/3ds/" + s.ID
 	}
@@ -192,16 +198,15 @@ func (h *Handler) pay(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	card := r.PostFormValue("card_number")
 	session, err := h.gw.Pay(r.PathValue("id"), card)
+	t := in(session.Language)
 	switch {
 	case errors.Is(err, gateway.ErrNotFound):
-		writePage(w, http.StatusNotFound, payPage, pageData{Message: "Такой оплаты нет."})
+		writePage(w, http.StatusNotFound, payPage, pageData{texts: t, Message: t.NotFound})
 	case errors.Is(err, gateway.ErrClosed):
-		writePage(w, http.StatusConflict, payPage, pageData{Message: closedMessage(session.Status)})
+		writePage(w, http.StatusConflict, payPage, pageData{texts: t, Message: t.closed(session.Status)})
 	case err != nil:
 		// Введённый номер не показываем обратно и не пишем в лог: вдруг карта настоящая.
-		writePage(w, http.StatusUnprocessableEntity, payPage, pageData{
-			Amount: rubles(session.Amount), Error: "Это не тестовая карта. Возьмите номер из списка ниже.",
-		})
+		writePage(w, http.StatusUnprocessableEntity, payPage, pageData{texts: t, Amount: t.money(session.Amount), Error: t.NotTestCard})
 	case session.ThreeDS:
 		writePage(w, http.StatusOK, payPage, openPage(session))
 	default:
@@ -210,53 +215,39 @@ func (h *Handler) pay(w http.ResponseWriter, r *http.Request) {
 }
 
 type codeData struct {
+	texts
 	Action, Error, ReturnURL, Message string
 }
 
 // showCodePage это окно банка. Страница оплаты открывает его в iframe.
 func (h *Handler) showCodePage(w http.ResponseWriter, r *http.Request) {
 	session, err := h.gw.Session(r.PathValue("id"))
+	t := in(session.Language)
 	if err != nil || !session.ThreeDS {
-		writePage(w, http.StatusNotFound, codePage, codeData{Message: "Подтверждение не требуется."})
+		writePage(w, http.StatusNotFound, codePage, codeData{texts: t, Message: t.NoCodeNeeded})
 		return
 	}
-	writePage(w, http.StatusOK, codePage, codeData{Action: r.URL.Path})
+	writePage(w, http.StatusOK, codePage, codeData{texts: t, Action: r.URL.Path})
 }
 
 func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	session, err := h.gw.Confirm(r.PathValue("id"), r.PostFormValue("code"))
+	t := in(session.Language)
 	switch {
 	case errors.Is(err, gateway.ErrWrongCode):
-		writePage(w, http.StatusUnprocessableEntity, codePage, codeData{
-			Action: r.URL.Path, Error: fmt.Sprintf("Код неверный. Осталось попыток: %d.", session.CodesLeft),
-		})
+		writePage(w, http.StatusUnprocessableEntity, codePage, codeData{texts: t, Action: r.URL.Path, Error: t.leftAttempts(session.CodesLeft)})
 	case err != nil:
-		writePage(w, http.StatusNotFound, codePage, codeData{Message: "Подтверждение не требуется."})
+		writePage(w, http.StatusNotFound, codePage, codeData{texts: t, Message: t.NoCodeNeeded})
 	default:
-		writePage(w, http.StatusOK, codePage, codeData{ReturnURL: session.ReturnURL})
+		writePage(w, http.StatusOK, codePage, codeData{texts: t, ReturnURL: session.ReturnURL})
 	}
 }
-
-func closedMessage(s gateway.Status) string {
-	switch s {
-	case gateway.StatusSucceeded:
-		return "Этот заказ уже оплачен."
-	case gateway.StatusProcessing:
-		return "Банк ещё обрабатывает оплату. Вернитесь в магазин."
-	case gateway.StatusFailed:
-		return "Оплата не прошла. Вернитесь в магазин."
-	default:
-		return "Время на оплату вышло. Вернитесь в магазин."
-	}
-}
-
-func rubles(kopecks int64) string { return fmt.Sprintf("%d,%02d", kopecks/100, kopecks%100) }
 
 func (h *Handler) setScenario(w http.ResponseWriter, r *http.Request) {
 	userID := r.PathValue("user_id")
 	if !uuidPattern.MatchString(userID) {
-		invalid(w, "user_id", "нужен UUID")
+		invalid(w, "user_id", "a UUID is required")
 		return
 	}
 	// Поля, которых нет в запросе, получают обычное поведение.
@@ -282,7 +273,7 @@ func (h *Handler) setScenario(w http.ResponseWriter, r *http.Request) {
 		{"registry", in.Registry, []string{"ok", "missing", "wrong_amount", "wrong_status", "extra"}},
 	} {
 		if !slices.Contains(f.allowed, f.value) {
-			invalid(w, f.name, "одно из: "+strings.Join(f.allowed, ", "))
+			invalid(w, f.name, "one of: "+strings.Join(f.allowed, ", "))
 			return
 		}
 	}
@@ -325,7 +316,7 @@ func readResult(w http.ResponseWriter, r *http.Request, failure string) (succeed
 		return false, false
 	}
 	if in.Result != "succeeded" && in.Result != failure {
-		invalid(w, "result", "succeeded или "+failure)
+		invalid(w, "result", "succeeded or "+failure)
 		return false, false
 	}
 	return in.Result == "succeeded", true
@@ -334,7 +325,7 @@ func readResult(w http.ResponseWriter, r *http.Request, failure string) (succeed
 func (h *Handler) withControl(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !same(r.Header.Get("X-Control-Token"), h.cfg.ControlToken) {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "Неверный ключ", nil)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Wrong key", nil)
 			return
 		}
 		next(w, r)
@@ -345,7 +336,7 @@ func (h *Handler) withKey(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		scheme, key, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		if !strings.EqualFold(scheme, "Bearer") || !same(key, h.cfg.APIKey) {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "Неверный ключ", nil)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Wrong key", nil)
 			return
 		}
 		next(w, r)
@@ -361,7 +352,7 @@ func isHTTPURL(raw string) bool {
 }
 
 func invalid(w http.ResponseWriter, field, reason string) {
-	writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
+	writeError(w, http.StatusUnprocessableEntity, "validation_error", "The request is not valid",
 		map[string]any{"field": field, "reason": reason})
 }
 

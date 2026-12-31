@@ -39,13 +39,13 @@ func (r *Repository) Create(ctx context.Context, p service.NewPayment) (bool, er
 		}
 		tag, err := tx.Exec(ctx, `
 			WITH payment AS (
-				INSERT INTO payments (order_id, user_id, amount, currency, expires_at)
-				VALUES ($1, $2, $3, $4, $5) ON CONFLICT (order_id) DO NOTHING
+				INSERT INTO payments (order_id, user_id, amount, currency, expires_at, language)
+				VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (order_id) DO NOTHING
 				RETURNING id, created_at
 			)
 			INSERT INTO payment_attempts (id, payment_id, number, status, created_at, updated_at)
 			SELECT gen_random_uuid(), id, 1, 'CREATED', created_at, created_at FROM payment`,
-			p.OrderID, p.UserID, p.Amount, p.Currency, p.ExpiresAt)
+			p.OrderID, p.UserID, p.Amount, p.Currency, p.ExpiresAt, p.Language)
 		created = err == nil && tag.RowsAffected() == 1
 		return err
 	})
@@ -117,10 +117,10 @@ func load(ctx context.Context, tx querier, key service.Key, lock string) (*servi
 	c := &service.Case{}
 	p := &c.Payment
 	err := tx.QueryRow(ctx, `
-		SELECT id::text, order_id::text, user_id::text, status, amount, refunded_amount, currency, paid_attempt_id::text,
+		SELECT id::text, order_id::text, user_id::text, status, amount, refunded_amount, currency, language, paid_attempt_id::text,
 			failure_reason, review_reason, review_since, next_check_at, expires_at, created_at, updated_at
 		FROM payments WHERE `+lookup[key.Column]+lock, key.Value).Scan(
-		&p.ID, &p.OrderID, &p.UserID, &p.Status, &p.Amount, &p.RefundedAmount, &p.Currency, &p.PaidAttemptID,
+		&p.ID, &p.OrderID, &p.UserID, &p.Status, &p.Amount, &p.RefundedAmount, &p.Currency, &p.Language, &p.PaidAttemptID,
 		&p.FailureReason, &p.ReviewReason, &p.ReviewSince, &p.NextCheckAt, &p.ExpiresAt, &p.CreatedAt, &p.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, service.ErrPaymentNotFound

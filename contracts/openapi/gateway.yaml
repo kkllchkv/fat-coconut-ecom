@@ -48,7 +48,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -59,7 +59,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
         '500':
           description: Сбой по сценарию http_500
@@ -70,7 +70,7 @@ paths:
               example:
                 error:
                   code: internal_error
-                  message: Сбой по сценарию http_500
+                  message: Failure from the http_500 scenario
                   details: {}
   /v1/sessions/{id}:
     get:
@@ -98,7 +98,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '404':
           description: Сессия не найдена
@@ -109,7 +109,7 @@ paths:
               example:
                 error:
                   code: session_not_found
-                  message: Сессия не найдена
+                  message: Session not found
                   details: {}
   /v1/sessions/{id}/expire:
     post:
@@ -138,7 +138,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '404':
           description: Сессия не найдена
@@ -149,7 +149,7 @@ paths:
               example:
                 error:
                   code: session_not_found
-                  message: Сессия не найдена
+                  message: Session not found
                   details: {}
   /v1/refunds:
     post:
@@ -191,7 +191,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '404':
           description: Сессия не найдена
@@ -202,7 +202,7 @@ paths:
               example:
                 error:
                   code: session_not_found
-                  message: Сессия не найдена
+                  message: Session not found
                   details: {}
         '409':
           description: Сессия не оплачена или возвратов больше, чем списано
@@ -213,7 +213,7 @@ paths:
               example:
                 error:
                   code: refund_exceeds_captured
-                  message: Возвратов больше, чем списано
+                  message: The refunds exceed the captured amount
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -224,7 +224,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
         '500':
           description: Сбой по сценарию http_500
@@ -235,7 +235,7 @@ paths:
               example:
                 error:
                   code: internal_error
-                  message: Сбой по сценарию http_500
+                  message: Failure from the http_500 scenario
                   details: {}
   /v1/refunds/{id}:
     get:
@@ -263,7 +263,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '404':
           description: Возврат не найден
@@ -274,7 +274,7 @@ paths:
               example:
                 error:
                   code: refund_not_found
-                  message: Возврат не найден
+                  message: Refund not found
                   details: {}
   /v1/registry:
     get:
@@ -311,7 +311,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -322,7 +322,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /pay/{id}:
     get:
@@ -499,7 +499,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -510,7 +510,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /control/sessions/{id}/complete:
     post:
@@ -554,7 +554,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '404':
           description: Сессия не найдена
@@ -565,7 +565,7 @@ paths:
               example:
                 error:
                   code: session_not_found
-                  message: Сессия не найдена
+                  message: Session not found
                   details: {}
         '409':
           description: Сессия не ждёт банк
@@ -576,7 +576,7 @@ paths:
               example:
                 error:
                   code: not_processing
-                  message: Сессия не ждёт банк
+                  message: The session is not waiting for the bank
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -587,7 +587,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /control/refunds/{id}/complete:
     post:
@@ -631,7 +631,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Неверный ключ
+                  message: Wrong key
                   details: {}
         '404':
           description: Возврат не найден
@@ -642,7 +642,7 @@ paths:
               example:
                 error:
                   code: refund_not_found
-                  message: Возврат не найден
+                  message: Refund not found
                   details: {}
         '409':
           description: Возврат не ждёт банк
@@ -653,7 +653,7 @@ paths:
               example:
                 error:
                   code: not_processing
-                  message: Возврат не ждёт банк
+                  message: The refund is not waiting for the bank
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -664,7 +664,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /healthz:
     get:
@@ -717,6 +717,13 @@ components:
         webhook_url:
           type: string
           format: uri
+        language:
+          type: string
+          enum:
+            - en
+            - vi
+          description: Язык страницы оплаты
+          default: en
     Session:
       type: object
       required:

@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Подтверждение банка</title>
+<title>{{.CodeTitle}}</title>
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; color: #26302b; margin: 0; padding: 20px; }
   label { display: block; font-weight: 600; margin-bottom: 6px; }
@@ -17,14 +17,14 @@
 {{if .Message}}
 <p data-testid="code-message">{{.Message}}</p>
 {{else if .ReturnURL}}
-<p data-testid="code-message">Возвращаем вас в магазин. <a href="{{.ReturnURL}}" target="_top">Вернуться сейчас</a></p>
+<p data-testid="code-message">{{.Returning}} <a href="{{.ReturnURL}}" target="_top">{{.ReturnNow}}</a></p>
 <script>window.top.location.replace({{.ReturnURL}})</script>
 {{else}}
 <form method="post" action="{{.Action}}">
-  <label for="code">Код из SMS</label>
+  <label for="code">{{.Code}}</label>
   <input id="code" name="code" data-testid="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="4" required{{if .Error}} aria-invalid="true" aria-describedby="error"{{end}}>
   {{if .Error}}<p class="error" id="error" role="alert" data-testid="code-error">{{.Error}}</p>{{end}}
-  <button type="submit" data-testid="code-submit">Подтвердить</button>
+  <button type="submit" data-testid="code-submit">{{.Submit}}</button>
 </form>
 {{end}}
 </body>

@@ -233,25 +233,25 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &tooMany):
 		seconds := int(math.Ceil(tooMany.RetryAfter.Seconds()))
 		w.Header().Set("Retry-After", strconv.Itoa(seconds))
-		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "Слишком много попыток входа",
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "Too many sign-in attempts",
 			map[string]any{"retry_after": seconds})
 	case errors.Is(err, service.ErrResetExpired):
-		writeError(w, http.StatusGone, "reset_link_expired", "Ссылка уже использована или устарела", nil)
+		writeError(w, http.StatusGone, "reset_link_expired", "The link has been used or has expired", nil)
 	case errors.Is(err, service.ErrUnavailable):
 		slog.Warn("redis недоступен", "error", err)
-		writeError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Попробуйте ещё раз через минуту", nil)
+		writeError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Try again in a minute", nil)
 	case errors.As(err, &invalid):
-		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", "The request is not valid",
 			map[string]any{"field": invalid.Field, "reason": invalid.Reason})
 	case errors.Is(err, service.ErrEmailTaken):
-		writeError(w, http.StatusConflict, "email_taken", "Email уже занят", nil)
+		writeError(w, http.StatusConflict, "email_taken", "The email is taken", nil)
 	case errors.Is(err, service.ErrInvalidCredentials):
-		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Неверный email или пароль", nil)
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Wrong email or password", nil)
 	case errors.Is(err, service.ErrUnauthorized):
-		writeError(w, http.StatusUnauthorized, "unauthorized", "Нет токена, он неверный или истёк", nil)
+		writeError(w, http.StatusUnauthorized, "unauthorized", "The token is missing, wrong or expired", nil)
 	default:
 		// Подробности идут в лог, клиенту их не показываем.
 		slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "Внутренняя ошибка", nil)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Internal error", nil)
 	}
 }

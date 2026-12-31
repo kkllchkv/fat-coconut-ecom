@@ -45,9 +45,9 @@ func (c *Catalog) Products(ctx context.Context, f service.ProductFilter) (servic
 	return page, err
 }
 
-func (c *Catalog) Product(ctx context.Context, id int) (service.Product, error) {
-	product, source, err := cached(ctx, c, "item:"+strconv.Itoa(id), func() (service.Product, error) {
-		return c.Repository.Product(ctx, id)
+func (c *Catalog) Product(ctx context.Context, id int, language string) (service.Product, error) {
+	product, source, err := cached(ctx, c, "item:"+language+":"+strconv.Itoa(id), func() (service.Product, error) {
+		return c.Repository.Product(ctx, id, language)
 	})
 	product.Source = source
 	return product, err

@@ -1,7 +1,7 @@
 import type { Product } from '../api'
 import { setQuantity, useCart } from '../cart'
 import { useI18n } from '../i18n'
-import type { Dictionary } from '../locales/ru'
+import type { Dictionary } from '../locales/en'
 import { Quantity } from '../Quantity'
 import { Rating } from './Rating'
 

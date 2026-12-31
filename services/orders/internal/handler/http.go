@@ -12,7 +12,7 @@ import (
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
-		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Тело запроса не похоже на нужный JSON", nil)
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", "The body is not the expected JSON", nil)
 		return false
 	}
 	return true

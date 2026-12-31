@@ -37,7 +37,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '404':
           description: Событие о заказе ещё не обработано, либо заказ чужой
@@ -48,7 +48,7 @@ paths:
               example:
                 error:
                   code: payment_not_found
-                  message: Событие о заказе ещё не обработано, либо заказ чужой
+                  message: Payment not found
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -59,7 +59,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/payments/{id}/retry:
     post:
@@ -94,7 +94,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '404':
           description: Платёж не найден
@@ -105,7 +105,7 @@ paths:
               example:
                 error:
                   code: payment_not_found
-                  message: Платёж не найден
+                  message: Payment not found
                   details: {}
         '409':
           description: Платёж уже завершён или срок оплаты вышел
@@ -116,7 +116,7 @@ paths:
               example:
                 error:
                   code: payment_not_retryable
-                  message: Платёж уже завершён или срок оплаты вышел
+                  message: The payment is finished or its time is up
                   details: {}
   /api/admin/payments/stuck:
     get:
@@ -139,7 +139,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -150,7 +150,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
   /api/admin/payments:
     get:
@@ -180,7 +180,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -191,7 +191,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '404':
           description: Платёж не найден
@@ -202,7 +202,7 @@ paths:
               example:
                 error:
                   code: payment_not_found
-                  message: Платёж не найден
+                  message: Payment not found
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -213,7 +213,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/admin/payments/{id}/refunds:
     post:
@@ -268,7 +268,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -279,7 +279,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '404':
           description: Платёж не найден
@@ -290,7 +290,7 @@ paths:
               example:
                 error:
                   code: payment_not_found
-                  message: Платёж не найден
+                  message: Payment not found
                   details: {}
         '409':
           description: 'refund_exceeds_paid: сумма больше остатка, он указан в details.refundable. payment_not_refundable:
@@ -302,7 +302,7 @@ paths:
               example:
                 error:
                   code: refund_exceeds_paid
-                  message: Возврат больше остатка
+                  message: The refund exceeds what is left
                   details: {}
         '422':
           description: Запрос не прошёл проверку (validation_error) или ключ повторён с другой суммой
@@ -314,7 +314,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/admin/payments/{id}/recheck:
     post:
@@ -339,7 +339,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -350,7 +350,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '404':
           description: Платёж не найден
@@ -361,7 +361,7 @@ paths:
               example:
                 error:
                   code: payment_not_found
-                  message: Платёж не найден
+                  message: Payment not found
                   details: {}
   /api/admin/payments/{id}/resolve:
     post:
@@ -406,7 +406,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -417,7 +417,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '404':
           description: Платёж не найден
@@ -428,7 +428,7 @@ paths:
               example:
                 error:
                   code: payment_not_found
-                  message: Платёж не найден
+                  message: Payment not found
                   details: {}
         '409':
           description: Платёж не ждёт решения
@@ -439,7 +439,7 @@ paths:
               example:
                 error:
                   code: nothing_to_resolve
-                  message: Платёж не ждёт решения
+                  message: The payment does not need a decision
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -450,7 +450,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/admin/reconciliations:
     post:
@@ -488,7 +488,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -499,7 +499,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -510,7 +510,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
         '502':
           description: Шлюз не ответил
@@ -521,7 +521,7 @@ paths:
               example:
                 error:
                   code: gateway_unavailable
-                  message: Шлюз не ответил
+                  message: The gateway did not answer
                   details: {}
     get:
       operationId: listReconciliations
@@ -549,7 +549,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -560,7 +560,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
   /webhooks/gateway:
     post:
@@ -593,7 +593,7 @@ paths:
               example:
                 error:
                   code: invalid_signature
-                  message: Подпись неверна или устарела
+                  message: The signature is wrong or outdated
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -604,7 +604,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /healthz:
     get:

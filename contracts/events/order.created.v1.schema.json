@@ -92,6 +92,14 @@
           "type": "integer",
           "minimum": 0,
           "description": "Скидка по промокоду"
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "vi"
+          ],
+          "description": "Язык покупателя. В старых событиях поля нет, тогда en"
         }
       }
     }

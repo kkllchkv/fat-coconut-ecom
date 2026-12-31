@@ -315,25 +315,25 @@ func normalizeEmail(raw string) (string, error) {
 	// ParseAddress принимает и «Имя <a@b.c>», поэтому сверяем результат с исходной строкой.
 	parsed, err := mail.ParseAddress(email)
 	if err != nil || parsed.Address != email || len(email) > 254 || strings.ContainsRune(email, 0) {
-		return "", ValidationError{Field: "email", Reason: "неверный формат"}
+		return "", ValidationError{Field: "email", Reason: "wrong format"}
 	}
 	return email, nil
 }
 
 func validatePassword(password string) error {
 	if utf8.RuneCountInString(password) < 8 {
-		return ValidationError{Field: "password", Reason: "не короче 8 символов"}
+		return ValidationError{Field: "password", Reason: "at least 8 characters"}
 	}
 	// bcrypt учитывает только первые 72 байта. Русская буква занимает два байта.
 	if len(password) > 72 {
-		return ValidationError{Field: "password", Reason: "не длиннее 72 байт"}
+		return ValidationError{Field: "password", Reason: "at most 72 bytes"}
 	}
 	return nil
 }
 
 func validateLanguage(language string) error {
 	if language != "en" && language != "vi" {
-		return ValidationError{Field: "language", Reason: "en или vi"}
+		return ValidationError{Field: "language", Reason: "en or vi"}
 	}
 	return nil
 }

@@ -64,30 +64,30 @@ func (c Cart) normalize() (Cart, error) {
 	c.Items = slices.Clone(c.Items)
 	slices.SortFunc(c.Items, func(a, b RequestedItem) int { return cmp.Compare(a.ProductID, b.ProductID) })
 	if len(c.Items) > maxItems {
-		return c, ValidationError{Field: "items", Reason: fmt.Sprintf("не больше %d позиций", maxItems)}
+		return c, ValidationError{Field: "items", Reason: fmt.Sprintf("at most %d items", maxItems)}
 	}
 	for i, item := range c.Items {
 		if item.Quantity < 1 || item.Quantity > maxQuantity {
-			return c, ValidationError{Field: "quantity", Reason: fmt.Sprintf("от 1 до %d", maxQuantity)}
+			return c, ValidationError{Field: "quantity", Reason: fmt.Sprintf("from 1 to %d", maxQuantity)}
 		}
 		if i > 0 && c.Items[i-1].ProductID == item.ProductID {
-			return c, ValidationError{Field: "product_id", Reason: "товар указан дважды"}
+			return c, ValidationError{Field: "product_id", Reason: "the product is listed twice"}
 		}
 	}
 	if len(c.GiftBoxes) > maxGiftBoxes {
-		return c, ValidationError{Field: "gift_boxes", Reason: fmt.Sprintf("не больше %d наборов", maxGiftBoxes)}
+		return c, ValidationError{Field: "gift_boxes", Reason: fmt.Sprintf("at most %d gift boxes", maxGiftBoxes)}
 	}
 	c.GiftBoxes = slices.Clone(c.GiftBoxes)
 	for i, box := range c.GiftBoxes {
 		if _, ok := boxPrice(box.Size); !ok {
-			return c, ValidationError{Field: "size", Reason: "такой коробки нет"}
+			return c, ValidationError{Field: "size", Reason: "no such box"}
 		}
 		if len(box.ProductIDs) != box.Size {
-			return c, ValidationError{Field: "product_ids", Reason: fmt.Sprintf("в коробку входит ровно %d", box.Size)}
+			return c, ValidationError{Field: "product_ids", Reason: fmt.Sprintf("the box holds exactly %d", box.Size)}
 		}
 		box.Message = strings.TrimSpace(box.Message)
 		if utf8.RuneCountInString(box.Message) > maxMessageRunes || strings.ContainsRune(box.Message, 0) {
-			return c, ValidationError{Field: "message", Reason: fmt.Sprintf("не длиннее %d символов", maxMessageRunes)}
+			return c, ValidationError{Field: "message", Reason: fmt.Sprintf("at most %d characters", maxMessageRunes)}
 		}
 		c.GiftBoxes[i] = box
 	}
@@ -208,7 +208,7 @@ type Quote struct {
 }
 
 // Quote считает корзину по тем же правилам, что и заказ, но ничего не резервирует.
-func (s *Service) Quote(ctx context.Context, cart Cart) (Quote, error) {
+func (s *Service) Quote(ctx context.Context, cart Cart, language string) (Quote, error) {
 	var quote Quote
 	cart, err := cart.normalize()
 	if err != nil {
@@ -219,7 +219,7 @@ func (s *Service) Quote(ctx context.Context, cart Cart) (Quote, error) {
 	for i, b := range bottles {
 		ids[i] = b.ProductID
 	}
-	products, err := s.repo.ProductsByID(ctx, ids)
+	products, err := s.repo.ProductsByID(ctx, ids, language)
 	if err != nil {
 		return quote, err
 	}

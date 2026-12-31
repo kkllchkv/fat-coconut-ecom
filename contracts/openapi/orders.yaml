@@ -16,8 +16,8 @@ paths:
       parameters:
         - name: q
           in: query
-          description: Поиск по названию и описанию. Регистр и диакритика не важны, найтись должны все
-            слова. Совпадения в названии идут первыми
+          description: 'Слова для поиска в названии и описании. Регистр и диакритика не важны: dua найдёт
+            dừa. Английское название находится на любом языке'
           schema:
             type: string
             maxLength: 100
@@ -77,6 +77,7 @@ paths:
             type: integer
             minimum: 0
             default: 0
+        - $ref: '#/components/parameters/AcceptLanguage'
       responses:
         '200':
           description: Страница каталога
@@ -93,6 +94,13 @@ paths:
                   - HIT
                   - MISS
                   - BYPASS
+            Content-Language:
+              description: Язык ответа
+              schema:
+                type: string
+                enum:
+                  - en
+                  - vi
         '422':
           description: Запрос не прошёл проверку
           content:
@@ -102,7 +110,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
       description: Ответ хранится в Redis до 30 секунд. После изменения остатка или цены кеш сбрасывается
         сразу
@@ -117,6 +125,7 @@ paths:
           required: true
           schema:
             type: integer
+        - $ref: '#/components/parameters/AcceptLanguage'
       responses:
         '200':
           description: Напиток
@@ -133,6 +142,13 @@ paths:
                   - HIT
                   - MISS
                   - BYPASS
+            Content-Language:
+              description: Язык ответа
+              schema:
+                type: string
+                enum:
+                  - en
+                  - vi
         '404':
           description: Товар не найден
           content:
@@ -142,7 +158,7 @@ paths:
               example:
                 error:
                   code: product_not_found
-                  message: Товар не найден
+                  message: Product not found
                   details: {}
   /api/gift-boxes:
     get:
@@ -224,6 +240,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Quote'
+          headers:
+            Content-Language:
+              description: Язык ответа
+              schema:
+                type: string
+                enum:
+                  - en
+                  - vi
         '422':
           description: Запрос не прошёл проверку
           content:
@@ -233,8 +257,10 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
   /api/orders:
     post:
       operationId: createOrder
@@ -247,6 +273,7 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: '#/components/parameters/AcceptLanguage'
       requestBody:
         required: true
         content:
@@ -275,7 +302,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '404':
           description: Товар не найден
@@ -286,7 +313,7 @@ paths:
               example:
                 error:
                   code: product_not_found
-                  message: Товар не найден
+                  message: Product not found
                   details: {}
         '409':
           description: 'out_of_stock: товара не хватает, details содержит product_id и available. promo_code_rejected:
@@ -300,7 +327,7 @@ paths:
                   value:
                     error:
                       code: out_of_stock
-                      message: Недостаточно товара
+                      message: Not enough stock
                       details:
                         product_id: 3
                         available: 1
@@ -308,14 +335,14 @@ paths:
                   value:
                     error:
                       code: promo_code_rejected
-                      message: Промокод не подошёл
+                      message: The promo code does not apply
                       details:
                         reason: exhausted
                 price_changed:
                   value:
                     error:
                       code: price_changed
-                      message: Сумма заказа изменилась
+                      message: The order total has changed
                       details:
                         amount: 51800
         '422':
@@ -327,9 +354,10 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку (validation_error) или ключ повторён с другим телом
-                    (idempotency_key_reused)
+                  message: The request is not valid (idempotency_key_reused)
                   details: {}
+      description: На языке из Accept-Language запоминаются названия товаров, на нём же откроется страница
+        оплаты
     get:
       operationId: listOrders
       summary: Заказы текущего пользователя, новые первыми
@@ -365,7 +393,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -376,7 +404,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/orders/{id}:
     get:
@@ -405,7 +433,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '404':
           description: Заказа нет или он чужой
@@ -416,7 +444,7 @@ paths:
               example:
                 error:
                   code: order_not_found
-                  message: Заказа нет или он чужой
+                  message: Order not found
                   details: {}
   /api/orders/{id}/cancel:
     post:
@@ -447,7 +475,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '404':
           description: Заказа нет или он чужой
@@ -458,7 +486,7 @@ paths:
               example:
                 error:
                   code: order_not_found
-                  message: Заказа нет или он чужой
+                  message: Order not found
                   details: {}
         '409':
           description: Заказ уже оплачен или закрыт
@@ -469,7 +497,7 @@ paths:
               example:
                 error:
                   code: order_not_cancellable
-                  message: Заказ уже оплачен или закрыт
+                  message: The order is already paid or closed
                   details: {}
   /api/orders/{id}/events:
     get:
@@ -511,7 +539,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '404':
           description: Заказа нет или он чужой
@@ -522,7 +550,7 @@ paths:
               example:
                 error:
                   code: order_not_found
-                  message: Заказа нет или он чужой
+                  message: Order not found
                   details: {}
         '503':
           description: Redis недоступен
@@ -533,7 +561,7 @@ paths:
               example:
                 error:
                   code: live_updates_unavailable
-                  message: Живые обновления недоступны, опрашивайте заказ
+                  message: Live updates are unavailable, poll the order instead
                   details: {}
   /healthz:
     get:
@@ -635,7 +663,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -646,7 +674,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -657,7 +685,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/admin/orders/export.csv:
     get:
@@ -723,7 +751,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -734,7 +762,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -745,7 +773,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/admin/orders/{id}:
     get:
@@ -774,7 +802,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -785,7 +813,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '404':
           description: Заказа нет
@@ -796,7 +824,7 @@ paths:
               example:
                 error:
                   code: order_not_found
-                  message: Заказа нет
+                  message: Order not found
                   details: {}
   /api/admin/products:
     get:
@@ -825,7 +853,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -836,7 +864,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
   /api/admin/products/{id}:
     patch:
@@ -889,7 +917,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -900,7 +928,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '404':
           description: Товар не найден
@@ -911,7 +939,7 @@ paths:
               example:
                 error:
                   code: product_not_found
-                  message: Товар не найден
+                  message: Product not found
                   details: {}
         '409':
           description: 'product_changed: версия устарела, в details.product лежит товар, каким он стал.
@@ -923,7 +951,7 @@ paths:
               example:
                 error:
                   code: product_changed
-                  message: Товар уже изменил кто-то другой
+                  message: Someone else has changed the product
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -934,7 +962,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/admin/promo-codes:
     get:
@@ -963,7 +991,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -974,7 +1002,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
     post:
       operationId: adminCreatePromoCode
@@ -1034,7 +1062,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -1045,7 +1073,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '409':
           description: Такой промокод уже есть
@@ -1056,7 +1084,7 @@ paths:
               example:
                 error:
                   code: promo_code_exists
-                  message: Такой промокод уже есть
+                  message: The promo code already exists
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -1067,7 +1095,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/admin/promo-codes/{code}/stop:
     post:
@@ -1095,7 +1123,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нужна роль администратора
@@ -1106,7 +1134,7 @@ paths:
               example:
                 error:
                   code: forbidden
-                  message: Нужна роль администратора
+                  message: The admin role is required
                   details: {}
         '404':
           description: Такого промокода нет
@@ -1117,7 +1145,7 @@ paths:
               example:
                 error:
                   code: promo_code_not_found
-                  message: Такого промокода нет
+                  message: Promo code not found
                   details: {}
   /api/products/{id}/reviews:
     get:
@@ -1170,7 +1198,7 @@ paths:
               example:
                 error:
                   code: product_not_found
-                  message: Товара нет
+                  message: Product not found
                   details: {}
         '422':
           description: Запрос не прошёл проверку
@@ -1181,7 +1209,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
       security: []
     post:
@@ -1231,7 +1259,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '403':
           description: Нет оплаченного заказа с этим товаром. Полностью возвращённый заказ не считается
@@ -1242,7 +1270,7 @@ paths:
               example:
                 error:
                   code: purchase_required
-                  message: Отзыв оставляет тот, кто купил товар
+                  message: Only a customer who bought the product can review it
                   details: {}
         '404':
           description: Товара нет
@@ -1253,7 +1281,7 @@ paths:
               example:
                 error:
                   code: product_not_found
-                  message: Товара нет
+                  message: Product not found
                   details: {}
         '409':
           description: Отзыв об этом товаре уже есть
@@ -1264,7 +1292,7 @@ paths:
               example:
                 error:
                   code: review_exists
-                  message: Отзыв об этом товаре уже есть
+                  message: You have already reviewed this product
                   details: {}
         '413':
           description: Фотография больше 5 МБ
@@ -1275,7 +1303,7 @@ paths:
               example:
                 error:
                   code: photo_too_large
-                  message: Фотография больше 5 МБ
+                  message: The photo is larger than 5 MB
                   details: {}
         '415':
           description: Тип определяется по содержимому файла, имя и Content-Type не важны
@@ -1286,7 +1314,7 @@ paths:
               example:
                 error:
                   code: photo_not_supported
-                  message: Подходят только JPEG, PNG и WebP
+                  message: Only JPEG, PNG and WebP are supported
                   details: {}
         '422':
           description: 'details.field: rating, text или photo (файл повреждён или больше 25 мегапикселей)'
@@ -1297,7 +1325,7 @@ paths:
               example:
                 error:
                   code: validation_error
-                  message: Запрос не прошёл проверку
+                  message: The request is not valid
                   details: {}
   /api/products/{id}/reviews/mine:
     get:
@@ -1336,7 +1364,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '404':
           description: Товара нет
@@ -1347,7 +1375,7 @@ paths:
               example:
                 error:
                   code: product_not_found
-                  message: Товара нет
+                  message: Product not found
                   details: {}
   /api/reviews/{id}/photo:
     get:
@@ -1377,7 +1405,7 @@ paths:
               example:
                 error:
                   code: photo_not_found
-                  message: Фотографии нет
+                  message: Photo not found
                   details: {}
       security: []
   /api/reviews/{id}:
@@ -1404,7 +1432,7 @@ paths:
               example:
                 error:
                   code: unauthorized
-                  message: Нет токена, он неверный или истёк
+                  message: The token is missing, wrong or expired
                   details: {}
         '404':
           description: Отзыва нет или он чужой
@@ -1415,7 +1443,7 @@ paths:
               example:
                 error:
                   code: review_not_found
-                  message: Отзыва нет или он чужой
+                  message: Review not found
                   details: {}
 components:
   schemas:
@@ -1937,3 +1965,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Access-токен от auth. RS256, поле sub содержит user_id, поле role роль
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      description: 'Язык названий и описаний: en или vi. Незнакомый язык или его отсутствие даёт en'
+      schema:
+        type: string
+      example: vi

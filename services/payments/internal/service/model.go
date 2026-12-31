@@ -99,6 +99,7 @@ type Payment struct {
 	Amount         int64
 	RefundedAmount int64
 	Currency       string
+	Language       string
 	PaidAttemptID  *string
 	FailureReason  *string
 	ReviewReason   *string
@@ -161,6 +162,7 @@ type NewPayment struct {
 	UserID    string
 	Amount    int64
 	Currency  string
+	Language  string
 	ExpiresAt time.Time
 }
 

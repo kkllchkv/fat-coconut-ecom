@@ -3,6 +3,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from
 import { logout } from './api'
 import { bottleCount, clearCart, useCart } from './cart'
 import { useI18n } from './i18n'
+import { chooseLanguage, useLanguage, type Language } from './language'
 import { AuthPage } from './pages/AuthPage'
 import { CartPage } from './pages/CartPage'
 import { CatalogPage } from './pages/CatalogPage'
@@ -58,6 +59,16 @@ function Admin() {
   )
 }
 
+function LanguageSwitch() {
+  const { t } = useI18n()
+  return (
+    <select className="language" value={useLanguage()} aria-label={t.nav.language} onChange={(e) => chooseLanguage(e.target.value as Language)} data-testid="language">
+      <option value="en" lang="en">English</option>
+      <option value="vi" lang="vi">Tiếng Việt</option>
+    </select>
+  )
+}
+
 function Header() {
   const { t } = useI18n()
   const { user, loading, setUser } = useSession()
@@ -87,6 +98,7 @@ function Header() {
           <button type="button" className="link" onClick={leave} title={user.email} data-testid="logout">{t.nav.logout}</button>
         )}
       </nav>
+      <LanguageSwitch />
     </header>
   )
 }

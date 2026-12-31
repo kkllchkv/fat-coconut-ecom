@@ -68,6 +68,7 @@ type ProductFilter struct {
 	MaxPrice *int64
 	InStock  bool
 	Sort     string
+	Language string // язык названий и описаний
 	Limit    int
 	Offset   int
 }
@@ -143,6 +144,7 @@ type NewOrder struct {
 	IdempotencyKey string
 	RequestHash    []byte
 	Cart           Cart
+	Language       string
 }
 
 // PaymentResult приходит из Kafka событием payment.succeeded или payment.failed.
@@ -164,9 +166,9 @@ type Repository interface {
 	AdminRepository
 	ReviewRepository
 	Products(ctx context.Context, f ProductFilter) (ProductPage, error)
-	Product(ctx context.Context, id int) (Product, error)
+	Product(ctx context.Context, id int, language string) (Product, error)
 	// ProductsByID пропускает id, которых нет в каталоге.
-	ProductsByID(ctx context.Context, ids []int) (map[int]Product, error)
+	ProductsByID(ctx context.Context, ids []int, language string) (map[int]Product, error)
 	PromoCode(ctx context.Context, code string) (PromoCode, error)
 	// CreateOrder возвращает created=false, если такой запрос уже был выполнен.
 	CreateOrder(ctx context.Context, order NewOrder) (result Order, created bool, err error)
@@ -197,8 +199,8 @@ func (s *Service) Products(ctx context.Context, f ProductFilter) (ProductPage, e
 	return s.repo.Products(ctx, f)
 }
 
-func (s *Service) Product(ctx context.Context, id int) (Product, error) {
-	return s.repo.Product(ctx, id)
+func (s *Service) Product(ctx context.Context, id int, language string) (Product, error) {
+	return s.repo.Product(ctx, id, language)
 }
 
 func (s *Service) Orders(ctx context.Context, userID string, limit, offset int) ([]Order, int, error) {
@@ -209,13 +211,13 @@ func (s *Service) Order(ctx context.Context, userID, orderID string) (Order, err
 	return s.repo.Order(ctx, userID, orderID)
 }
 
-func (s *Service) CreateOrder(ctx context.Context, userID, key string, cart Cart) (Order, bool, error) {
+func (s *Service) CreateOrder(ctx context.Context, userID, key, language string, cart Cart) (Order, bool, error) {
 	cart, err := cart.normalize()
 	if err != nil {
 		return Order{}, false, err
 	}
 	if len(cart.Items)+len(cart.GiftBoxes) == 0 {
-		return Order{}, false, ValidationError{Field: "items", Reason: "заказ пустой"}
+		return Order{}, false, ValidationError{Field: "items", Reason: "the order is empty"}
 	}
 	if cart.PromoCode != "" && !promoPattern.MatchString(cart.PromoCode) {
 		return Order{}, false, PromoError{Reason: PromoUnknown}
@@ -226,7 +228,7 @@ func (s *Service) CreateOrder(ctx context.Context, userID, key string, cart Cart
 	}
 	hash := sha256.Sum256(body)
 	return s.repo.CreateOrder(ctx, NewOrder{
-		UserID: userID, IdempotencyKey: key, RequestHash: hash[:], Cart: cart,
+		UserID: userID, IdempotencyKey: key, RequestHash: hash[:], Cart: cart, Language: language,
 	})
 }
 

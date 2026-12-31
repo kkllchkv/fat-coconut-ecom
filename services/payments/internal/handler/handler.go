@@ -105,7 +105,7 @@ func toRefund(r service.Refund) refundResponse {
 func (h *Handler) getPayment(w http.ResponseWriter, r *http.Request, user token.User) {
 	orderID := r.URL.Query().Get("order_id")
 	if !events.IsUUID(orderID) {
-		invalid(w, "order_id", "нужен UUID")
+		invalid(w, "order_id", "a UUID is required")
 		return
 	}
 	c, err := h.svc.PaymentByOrder(r.Context(), user.ID, orderID)
@@ -149,12 +149,12 @@ func createdOrOK(created bool) int {
 func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
-		invalid(w, "body", "тело не прочитано или слишком большое")
+		invalid(w, "body", "the body is unreadable or too large")
 		return
 	}
 	// Подпись считается от сырых байтов, поэтому проверяем её до разбора JSON.
 	if !gateway.ValidSignature(h.webhookSecret, r.Header.Get("X-Signature"), body, time.Now()) {
-		writeError(w, http.StatusUnauthorized, "invalid_signature", "Подпись неверна или устарела", nil)
+		writeError(w, http.StatusUnauthorized, "invalid_signature", "The signature is wrong or outdated", nil)
 		return
 	}
 	var in struct {
@@ -165,11 +165,11 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		Reason    *string `json:"reason"`
 	}
 	if err := json.Unmarshal(body, &in); err != nil {
-		invalid(w, "body", "это не нужный JSON")
+		invalid(w, "body", "not the expected JSON")
 		return
 	}
 	if !events.IsUUID(in.PaymentID) {
-		invalid(w, "payment_id", "нужен UUID")
+		invalid(w, "payment_id", "a UUID is required")
 		return
 	}
 	session := service.Session{ID: in.SessionID}
@@ -178,23 +178,23 @@ func (h *Handler) webhook(w http.ResponseWriter, r *http.Request) {
 		session.Status = service.SessionProcessing
 	case "session.succeeded":
 		if in.Captured == nil || *in.Captured < 0 {
-			invalid(w, "captured_amount", "нужна списанная сумма")
+			invalid(w, "captured_amount", "the captured amount is required")
 			return
 		}
 		session.Status, session.Captured = service.SessionSucceeded, *in.Captured
 	case "session.failed":
 		if in.Reason == nil || !slices.Contains(declineReasons, *in.Reason) {
-			invalid(w, "reason", "одно из: "+strings.Join(declineReasons, ", "))
+			invalid(w, "reason", "one of: "+strings.Join(declineReasons, ", "))
 			return
 		}
 		session.Status, session.Reason = service.SessionFailed, *in.Reason
 	default:
-		invalid(w, "type", "session.processing, session.succeeded или session.failed")
+		invalid(w, "type", "session.processing, session.succeeded or session.failed")
 		return
 	}
 	err = h.svc.ApplyWebhook(r.Context(), in.PaymentID, session)
 	if errors.Is(err, service.ErrPaymentNotFound) {
-		invalid(w, "payment_id", "нет платежа с такой сессией")
+		invalid(w, "payment_id", "no payment with this session")
 		return
 	}
 	if err != nil {
@@ -221,7 +221,7 @@ func (h *Handler) withUser(next func(http.ResponseWriter, *http.Request, token.U
 		scheme, raw, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		user, err := h.tokens.Verify(raw)
 		if !strings.EqualFold(scheme, "Bearer") || err != nil {
-			writeError(w, http.StatusUnauthorized, "unauthorized", "Нет токена, он неверный или истёк", nil)
+			writeError(w, http.StatusUnauthorized, "unauthorized", "The token is missing, wrong or expired", nil)
 			return
 		}
 		next(w, r, user)
@@ -231,7 +231,7 @@ func (h *Handler) withUser(next func(http.ResponseWriter, *http.Request, token.U
 func (h *Handler) withAdmin(next http.HandlerFunc) http.HandlerFunc {
 	return h.withUser(func(w http.ResponseWriter, r *http.Request, user token.User) {
 		if !user.Admin {
-			writeError(w, http.StatusForbidden, "forbidden", "Нужна роль администратора", nil)
+			writeError(w, http.StatusForbidden, "forbidden", "The admin role is required", nil)
 			return
 		}
 		next(w, r)
@@ -243,31 +243,31 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	var exceeds service.ExceedsPaidError
 	switch {
 	case errors.Is(err, service.ErrPaymentNotFound):
-		writeError(w, http.StatusNotFound, "payment_not_found", "Платёж не найден", nil)
+		writeError(w, http.StatusNotFound, "payment_not_found", "Payment not found", nil)
 	case errors.Is(err, service.ErrNotRetryable):
-		writeError(w, http.StatusConflict, "payment_not_retryable", "Платёж уже завершён или срок оплаты вышел", nil)
+		writeError(w, http.StatusConflict, "payment_not_retryable", "The payment is finished or its time is up", nil)
 	case errors.Is(err, service.ErrNotRefundable):
-		writeError(w, http.StatusConflict, "payment_not_refundable", "Платёж не оплачен", nil)
+		writeError(w, http.StatusConflict, "payment_not_refundable", "The payment is not paid", nil)
 	case errors.As(err, &exceeds):
-		writeError(w, http.StatusConflict, "refund_exceeds_paid", "Возврат больше остатка", map[string]any{"refundable": exceeds.Refundable})
+		writeError(w, http.StatusConflict, "refund_exceeds_paid", "The refund exceeds what is left", map[string]any{"refundable": exceeds.Refundable})
 	case errors.Is(err, service.ErrKeyReused):
-		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "Этот Idempotency-Key уже использован с другой суммой", nil)
+		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "This Idempotency-Key was used with another amount", nil)
 	case errors.Is(err, service.ErrNothingToResolve):
-		writeError(w, http.StatusConflict, "nothing_to_resolve", "Платёж не ждёт решения", nil)
+		writeError(w, http.StatusConflict, "nothing_to_resolve", "The payment does not need a decision", nil)
 	case errors.Is(err, service.ErrGatewayDown):
 		slog.Warn("шлюз не ответил", "error", err)
-		writeError(w, http.StatusBadGateway, "gateway_unavailable", "Шлюз не ответил", nil)
+		writeError(w, http.StatusBadGateway, "gateway_unavailable", "The gateway did not answer", nil)
 	default:
 		internal(w, r, err)
 	}
 }
 
 func invalid(w http.ResponseWriter, field, reason string) {
-	writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
+	writeError(w, http.StatusUnprocessableEntity, "validation_error", "The request is not valid",
 		map[string]any{"field": field, "reason": reason})
 }
 
 func internal(w http.ResponseWriter, r *http.Request, err error) {
 	slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
-	writeError(w, http.StatusInternalServerError, "internal_error", "Внутренняя ошибка", nil)
+	writeError(w, http.StatusInternalServerError, "internal_error", "Internal error", nil)
 }

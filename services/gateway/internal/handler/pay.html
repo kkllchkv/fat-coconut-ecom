@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="{{.Lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Тестовая оплата</title>
+<title>{{.Title}}</title>
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; background: #f3f1ea; color: #26302b; margin: 0; padding: 24px 16px; }
   main { max-width: 400px; margin: 8vh auto 0; background: #fff; border-radius: 12px; padding: 28px; }
@@ -20,27 +20,27 @@
 </head>
 <body>
 <main>
-  <h1>Тестовая оплата</h1>
+  <h1>{{.Title}}</h1>
   {{if .Message}}
   <p data-testid="pay-message">{{.Message}}</p>
   {{else if .CodeURL}}
-  <p class="amount" data-testid="pay-amount">{{.Amount}} ₽</p>
-  <p>Банк просит подтвердить оплату.</p>
-  <iframe src="{{.CodeURL}}" title="Подтверждение банка" data-testid="pay-3ds"></iframe>
+  <p class="amount" data-testid="pay-amount">{{.Amount}}</p>
+  <p>{{.Confirm}}</p>
+  <iframe src="{{.CodeURL}}" title="{{.BankTitle}}" data-testid="pay-3ds"></iframe>
   {{else}}
-  <p class="amount" data-testid="pay-amount">{{.Amount}} ₽</p>
+  <p class="amount" data-testid="pay-amount">{{.Amount}}</p>
   <form method="post">
-    <label for="card">Номер тестовой карты</label>
+    <label for="card">{{.Card}}</label>
     <input id="card" name="card_number" data-testid="pay-card" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" required autofocus{{if .Error}} aria-invalid="true" aria-describedby="error"{{end}}>
     {{if .Error}}<p class="error" id="error" role="alert" data-testid="pay-error">{{.Error}}</p>{{end}}
-    <button type="submit" data-testid="pay-submit">Оплатить</button>
+    <button type="submit" data-testid="pay-submit">{{.Pay}}</button>
   </form>
   <ul class="hint">
-    <li>4242 4242 4242 4242: оплата пройдёт</li>
-    <li>4000 0000 0000 0002: карта отклонена</li>
-    <li>4000 0000 0000 9995: не хватает средств</li>
-    <li>4000 0027 6000 3184: банк попросит код, верный 1234</li>
-    <li>Настоящую карту не вводите, шлюз её не примет</li>
+    <li>4242 4242 4242 4242: {{.Works}}</li>
+    <li>4000 0000 0000 0002: {{.Declined}}</li>
+    <li>4000 0000 0000 9995: {{.NoMoney}}</li>
+    <li>4000 0027 6000 3184: {{.AsksCode}}</li>
+    <li>{{.NeverReal}}</li>
   </ul>
   {{end}}
 </main>

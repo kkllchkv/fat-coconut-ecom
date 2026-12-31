@@ -22,7 +22,7 @@ func toRefundResponse(r gateway.Refund) refundResponse {
 func (h *Handler) createRefund(w http.ResponseWriter, r *http.Request) {
 	key := r.Header.Get("Idempotency-Key")
 	if !uuidPattern.MatchString(key) {
-		invalid(w, "Idempotency-Key", "нужен заголовок с UUID")
+		invalid(w, "Idempotency-Key", "a header with a UUID is required")
 		return
 	}
 	var in struct {
@@ -33,7 +33,7 @@ func (h *Handler) createRefund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Amount < 1 {
-		invalid(w, "amount", "нужна сумма в копейках")
+		invalid(w, "amount", "an amount in kopecks is required")
 		return
 	}
 	session, err := h.gw.Session(in.SessionID)
@@ -43,7 +43,7 @@ func (h *Handler) createRefund(w http.ResponseWriter, r *http.Request) {
 	}
 	scenario := h.gw.Scenario(session.UserID).Refund
 	if scenario == "http_500" {
-		writeError(w, http.StatusInternalServerError, "internal_error", "Сбой по сценарию http_500", nil)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Failure from the http_500 scenario", nil)
 		return
 	}
 	refund, created, err := h.gw.Refund(key, in.SessionID, in.Amount)
@@ -80,7 +80,7 @@ func (h *Handler) registry(w http.ResponseWriter, r *http.Request) {
 	for i, name := range []string{"from", "to"} {
 		value, err := time.Parse(time.RFC3339, r.URL.Query().Get(name))
 		if err != nil {
-			invalid(w, name, "нужно время в формате RFC 3339")
+			invalid(w, name, "a time in RFC 3339 format is required")
 			return
 		}
 		period[i] = value
@@ -92,12 +92,12 @@ func (h *Handler) registry(w http.ResponseWriter, r *http.Request) {
 func writeGatewayError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, gateway.ErrRefundNotFound):
-		writeError(w, http.StatusNotFound, "refund_not_found", "Возврат не найден", nil)
+		writeError(w, http.StatusNotFound, "refund_not_found", "Refund not found", nil)
 	case errors.Is(err, gateway.ErrExceedsCaptured):
-		writeError(w, http.StatusConflict, "refund_exceeds_captured", "Сессия не оплачена или возвратов больше, чем списано", nil)
+		writeError(w, http.StatusConflict, "refund_exceeds_captured", "The session is not paid or the refunds exceed the captured amount", nil)
 	case errors.Is(err, gateway.ErrNotProcessing):
-		writeError(w, http.StatusConflict, "not_processing", "Операция не ждёт банк", nil)
+		writeError(w, http.StatusConflict, "not_processing", "The operation is not waiting for the bank", nil)
 	default:
-		writeError(w, http.StatusNotFound, "session_not_found", "Сессия не найдена", nil)
+		writeError(w, http.StatusNotFound, "session_not_found", "Session not found", nil)
 	}
 }
