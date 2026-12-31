@@ -134,6 +134,67 @@ services:
       timeout: 3s
       retries: 20
 
+  gateway:
+    build: ./services/gateway
+    environment:
+      PUBLIC_URL: http://localhost:8090
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}
+      GATEWAY_WEBHOOK_SECRET: ${GATEWAY_WEBHOOK_SECRET}
+      GATEWAY_CONTROL_TOKEN: ${GATEWAY_CONTROL_TOKEN}
+
+    ports:
+      - "127.0.0.1:8090:8090"
+
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8090/readyz" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  payments-migrate:
+    build: ./services/payments
+    command: ["migrate"]
+
+    environment:
+      DATABASE_URL: postgres://payments_user:${PAYMENTS_DB_PASSWORD}@postgres:5432/payments_db
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  payments:
+    build: ./services/payments
+    environment:
+      DATABASE_URL: postgres://payments_user:${PAYMENTS_DB_PASSWORD}@postgres:5432/payments_db
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public.pem
+      KAFKA_BROKERS: kafka:29092
+      GATEWAY_URL: http://gateway:8090
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY}
+      GATEWAY_WEBHOOK_SECRET: ${GATEWAY_WEBHOOK_SECRET}
+      WEBHOOK_URL: http://payments:8083/webhooks/gateway
+      RETURN_URL: http://localhost:8080/orders/{order_id}
+      # Сроки можно сократить в .env, чтобы тесты не ждали минутами.
+      PAYMENT_TTL: ${PAYMENT_TTL:-15m}
+      RECONCILE_INTERVAL: ${RECONCILE_INTERVAL:-30s}
+
+    ports:
+      - "127.0.0.1:8083:8083"
+
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+
+    depends_on:
+      payments-migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8083/readyz" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   postgres-data:
   kafka-data:

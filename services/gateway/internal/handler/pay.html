@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тестовая оплата</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; background: #f3f1ea; color: #26302b; margin: 0; padding: 24px 16px; }
+  main { max-width: 400px; margin: 8vh auto 0; background: #fff; border-radius: 12px; padding: 28px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .amount { font-size: 32px; font-weight: 650; margin: 0 0 20px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input { box-sizing: border-box; width: 100%; font: inherit; padding: 12px; border: 1px solid #8b958f; border-radius: 8px; }
+  button { width: 100%; font: inherit; font-weight: 600; margin-top: 16px; padding: 12px; border: 0; border-radius: 8px; background: #1f6b4a; color: #fff; cursor: pointer; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #e2a93b; outline-offset: 2px; }
+  .error { color: #a32920; margin: 8px 0 0; }
+  .hint { font-size: 14px; color: #55605a; margin: 20px 0 0; padding: 0; list-style: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Тестовая оплата</h1>
+  {{if .Message}}
+  <p data-testid="pay-message">{{.Message}}</p>
+  {{else}}
+  <p class="amount" data-testid="pay-amount">{{.Amount}} ₽</p>
+  <form method="post">
+    <label for="card">Номер тестовой карты</label>
+    <input id="card" name="card_number" data-testid="pay-card" inputmode="numeric" autocomplete="off" placeholder="4242 4242 4242 4242" required autofocus{{if .Error}} aria-invalid="true" aria-describedby="error"{{end}}>
+    {{if .Error}}<p class="error" id="error" role="alert" data-testid="pay-error">{{.Error}}</p>{{end}}
+    <button type="submit" data-testid="pay-submit">Оплатить</button>
+  </form>
+  <ul class="hint">
+    <li>4242 4242 4242 4242: оплата пройдёт</li>
+    <li>4000 0000 0000 0002: карта отклонена</li>
+    <li>4000 0000 0000 9995: не хватает средств</li>
+    <li>Настоящую карту не вводите, шлюз её не примет</li>
+  </ul>
+  {{end}}
+</main>
+</body>
+</html>
