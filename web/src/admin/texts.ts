@@ -1,6 +1,6 @@
 // Раздел администратора только на английском.
 export const a = {
-  title: 'Admin', orders: 'Orders', stuck: 'Stuck payments', products: 'Products', promos: 'Promo codes', reconciliation: 'Reconciliation',
+  title: 'Admin', orders: 'Orders', stuck: 'Stuck payments', products: 'Products', promos: 'Promo codes', reconciliation: 'Reconciliation', letters: 'Letters',
   loading: 'Loading…', retry: 'Try again', save: 'Save', edit: 'Edit', discard: 'Discard', cancel: 'Cancel', none: '–', all: 'All',
   yes: 'Yes', no: 'No',
   order: {
@@ -44,8 +44,13 @@ export const a = {
     type: 'Problem', shop: 'Shop', gateway: 'Gateway',
     types: { missing_in_shop: 'Missing in the shop', missing_in_gateway: 'Missing in the gateway', amount_mismatch: 'Different amounts', status_mismatch: 'Different statuses' },
   },
+  letter: {
+    title: 'Letter', to: 'To', error: 'Last error', empty: 'No letters', retry: 'Send again', retried: 'The letter is back in the queue', more: 'Show more',
+    kind: { password_reset: 'Password reset', payment_succeeded: 'Payment received', payment_refunded: 'Refund' },
+    status: { PENDING: 'Waiting', SENT: 'Sent', FAILED: 'Failed', EXPIRED: 'Expired' },
+  },
   errors: {
-    product_changed: 'Someone else has changed this product', promo_code_exists: 'This code already exists', refund_exceeds_paid: 'This is more than can be refunded',
+    product_changed: 'Someone else has changed this product', promo_code_exists: 'This code already exists', letter_not_failed: 'This letter has already been sent or queued', refund_exceeds_paid: 'This is more than can be refunded',
     nothing_to_resolve: 'Already resolved', gateway_unavailable: 'The gateway does not answer', validation_error: 'Check the values and try again',
     forbidden: 'Admins only', network_error: 'No connection to the shop', out_of_stock: 'Not enough stock left',
   } as Record<string, string>,

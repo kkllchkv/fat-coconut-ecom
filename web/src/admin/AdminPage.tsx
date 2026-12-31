@@ -1,4 +1,5 @@
 import { NavLink, Route, Routes } from 'react-router'
+import { Letters } from './Letters'
 import { OrderDetails } from './OrderDetails'
 import { OrdersTable } from './OrdersTable'
 import { ProductsTable } from './ProductsTable'
@@ -10,6 +11,7 @@ import { a } from './texts'
 const TABS = [
   { path: '', name: 'orders' }, { path: 'stuck', name: 'stuck' }, { path: 'products', name: 'products' },
   { path: 'promos', name: 'promos' }, { path: 'reconciliation', name: 'reconciliation' },
+  { path: 'letters', name: 'letters' },
 ] as const
 
 export default function AdminPage() {
@@ -27,6 +29,7 @@ export default function AdminPage() {
         <Route path="products" element={<ProductsTable />} />
         <Route path="promos" element={<PromoCodes />} />
         <Route path="reconciliation" element={<Reconciliations />} />
+        <Route path="letters" element={<Letters />} />
       </Routes>
     </section>
   )

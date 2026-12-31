@@ -32,6 +32,7 @@ type Envelope struct {
 
 type PaymentSucceededData struct {
 	OrderID   string `json:"order_id"`
+	UserID    string `json:"user_id"`
 	PaymentID string `json:"payment_id"`
 	Amount    int64  `json:"amount"`
 	Currency  string `json:"currency"`
@@ -45,6 +46,7 @@ type PaymentFailedData struct {
 
 type PaymentRefundedData struct {
 	OrderID       string `json:"order_id"`
+	UserID        string `json:"user_id"`
 	PaymentID     string `json:"payment_id"`
 	RefundID      string `json:"refund_id"`
 	Kind          string `json:"kind"`

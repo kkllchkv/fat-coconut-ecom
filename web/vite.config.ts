@@ -17,6 +17,7 @@ export default defineConfig({
       '/api/payments': 'http://localhost:8083',
       '^/api/admin/(orders|products|promo-codes)': 'http://localhost:8082',
       '/api/admin/payments': 'http://localhost:8083',
+      '/api/admin/letters': 'http://localhost:8084',
       '/api/admin/reconciliations': 'http://localhost:8083',
     },
   },

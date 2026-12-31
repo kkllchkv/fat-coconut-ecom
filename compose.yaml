@@ -6,22 +6,37 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
-      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD}
-      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
 
     ports:
       - "127.0.0.1:5433:5432"
 
     volumes:
       - postgres-data:/var/lib/postgresql
-      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
 
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres" ]
       interval: 5s
       timeout: 3s
       retries: 20
+
+  postgres-init:
+    image: postgres:18
+    # Создаёт базы и пользователей, которых ещё нет.
+    command: ["psql", "-h", "postgres", "-U", "postgres", "-qAt", "-f", "/scripts/create-databases.sql"]
+
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      ORDERS_DB_PASSWORD: ${ORDERS_DB_PASSWORD}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD}
+      NOTIFICATIONS_DB_PASSWORD: ${NOTIFICATIONS_DB_PASSWORD:-notifications_local}
+
+    volumes:
+      - ./infra/postgres:/scripts:ro
+
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   kafka:
     image: apache/kafka:4.4.0
@@ -100,14 +115,15 @@ services:
       DATABASE_URL: postgres://auth_user:${AUTH_DB_PASSWORD}@postgres:5432/auth_db
 
     depends_on:
-      postgres:
-        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
 
   auth:
     build: ./services/auth
     environment:
       DATABASE_URL: postgres://auth_user:${AUTH_DB_PASSWORD}@postgres:5432/auth_db
       JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private.pem
+      KAFKA_BROKERS: kafka:29092
       ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
       REDIS_URL: redis://redis:6379/0
       LOGIN_ATTEMPTS: ${LOGIN_ATTEMPTS:-5}
@@ -140,8 +156,8 @@ services:
       DATABASE_URL: postgres://orders_user:${ORDERS_DB_PASSWORD}@postgres:5432/orders_db
 
     depends_on:
-      postgres:
-        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
 
   orders:
     build: ./services/orders
@@ -197,8 +213,8 @@ services:
       DATABASE_URL: postgres://payments_user:${PAYMENTS_DB_PASSWORD}@postgres:5432/payments_db
 
     depends_on:
-      postgres:
-        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
 
   payments:
     build: ./services/payments
@@ -233,6 +249,45 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8083/readyz" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  notifications-migrate:
+    build: ./services/notifications
+    command: ["migrate"]
+
+    environment:
+      DATABASE_URL: postgres://notifications_user:${NOTIFICATIONS_DB_PASSWORD:-notifications_local}@postgres:5432/notifications_db
+
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+
+  notifications:
+    build: ./services/notifications
+    environment:
+      DATABASE_URL: postgres://notifications_user:${NOTIFICATIONS_DB_PASSWORD:-notifications_local}@postgres:5432/notifications_db
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public.pem
+      KAFKA_BROKERS: kafka:29092
+      SMTP_ADDR: mailpit:1025
+      MAIL_FROM: FatCoconut <hello@fatcoconut.example>
+      SHOP_URL: http://localhost:8080
+
+    ports:
+      - "127.0.0.1:8084:8084"
+
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+
+    depends_on:
+      notifications-migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8084/readyz" ]
       interval: 5s
       timeout: 3s
       retries: 20

@@ -51,6 +51,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
         {error && <p className="error" role="alert" data-testid="form-error">{error}</p>}
         <button type="submit" disabled={busy} data-testid="submit">{isLogin ? t.auth.signIn : t.auth.signUp}</button>
       </form>
+      {isLogin && <p className="muted"><Link to="/forgot-password" data-testid="forgot-password">{t.password.forgot}</Link></p>}
       <p className="muted">
         {isLogin ? t.auth.noAccount : t.auth.haveAccount}{' '}
         <Link to={(isLogin ? '/register' : '/login') + query} data-testid="switch-mode">

@@ -25,19 +25,19 @@ var hit = redis.NewScript(`
 	if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 	return {n, redis.call('PTTL', KEYS[1])}`)
 
-func loginKey(email string) string { return "auth:login:" + email }
+func counterKey(counter string) string { return "auth:" + counter }
 
-// Hit считает попытку входа и возвращает её номер и время до сброса счётчика.
-func (s *Store) Hit(ctx context.Context, email string, window time.Duration) (int, time.Duration, error) {
-	out, err := hit.Run(ctx, s.redis, []string{loginKey(email)}, window.Milliseconds()).Int64Slice()
+// Hit считает попытку и возвращает её номер и время до сброса счётчика.
+func (s *Store) Hit(ctx context.Context, counter string, window time.Duration) (int, time.Duration, error) {
+	out, err := hit.Run(ctx, s.redis, []string{counterKey(counter)}, window.Milliseconds()).Int64Slice()
 	if err != nil {
 		return 0, 0, err
 	}
 	return int(out[0]), time.Duration(out[1]) * time.Millisecond, nil
 }
 
-func (s *Store) Forget(ctx context.Context, email string) error {
-	return s.redis.Del(ctx, loginKey(email)).Err()
+func (s *Store) Forget(ctx context.Context, counter string) error {
+	return s.redis.Del(ctx, counterKey(counter)).Err()
 }
 
 func resetKey(tokenHash []byte) string { return "auth:reset:" + hex.EncodeToString(tokenHash) }

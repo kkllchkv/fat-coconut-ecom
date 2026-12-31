@@ -35,6 +35,11 @@ export type Reconciliation = {
   }[]
 }
 
+export type Letter = {
+  id: string; user_id: string; kind: keyof typeof a.letter.kind; email: string | null; status: keyof typeof a.letter.status
+  attempts: number; last_error: string | null; created_at: string; sent_at: string | null
+}
+
 export const STATUSES = Object.keys(a.status) as OrderStatus[]
 
 const at = (path: string, id: string | number, action = '') => `/api/admin/${path}/${encodeURIComponent(id)}${action}`
@@ -60,6 +65,10 @@ export const stopPromoCode = (code: string): Promise<PromoCode> => sendAsUser('P
 
 export const listReconciliations = (): Promise<{ items: Reconciliation[] }> => sendAsUser('GET', '/api/admin/reconciliations')
 export const reconcile = (period: { from?: string; to?: string }): Promise<Reconciliation> => sendAsUser('POST', '/api/admin/reconciliations', period)
+
+export const listLetters = (status: string, limit: number): Promise<Page<Letter>> =>
+  sendAsUser('GET', `/api/admin/letters?limit=${limit}${status && `&status=${status}`}`)
+export const retryLetter = (id: string): Promise<Letter> => sendAsUser('POST', at('letters', id, '/retry'))
 
 export const errorText = (e: unknown) => (e instanceof ApiError && a.errors[e.code]) || a.unknown
 

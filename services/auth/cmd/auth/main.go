@@ -13,13 +13,16 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/config"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/handler"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/repository"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/service"
@@ -98,6 +101,15 @@ func serve(ctx context.Context) error {
 	redisClient := redis.NewClient(options)
 	defer redisClient.Close()
 
+	// Клиент подключится сам, когда появится что отправить. Без Kafka вход работает, письма ждут.
+	kafka, err := kgo.NewClient(kgo.SeedBrokers(cfg.KafkaBrokers...))
+	if err != nil {
+		return fmt.Errorf("подключение к Kafka: %w", err)
+	}
+	defer kafka.Close()
+	var background sync.WaitGroup
+	background.Go(func() { events.NewOutbox(db, kafka, cfg.OutboxInterval).Run(ctx) })
+
 	// Слои собираются снизу вверх: база → правила → HTTP.
 	repo := repository.New(db)
 	svc := service.New(repo, store.New(redisClient), tokens, service.Config{
@@ -129,6 +141,7 @@ func serve(ctx context.Context) error {
 	if err := server.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("остановка: %w", err)
 	}
+	background.Wait()
 	slog.Info("сервис остановлен")
 	return nil
 }

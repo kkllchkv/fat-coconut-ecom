@@ -80,6 +80,11 @@
         "fully_refunded": {
           "type": "boolean",
           "description": "Оплата заказа возвращена целиком"
+        },
+        "user_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Появилось позже остальных полей, в старых событиях его нет"
         }
       }
     }

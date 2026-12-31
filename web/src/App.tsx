@@ -9,6 +9,7 @@ import { CatalogPage } from './pages/CatalogPage'
 import { GiftPage } from './pages/GiftPage'
 import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages'
 import { useSession } from './session'
 import { Toasts } from './ui/toasts'
 
@@ -32,6 +33,8 @@ export function App() {
           <Route path="/cart" element={<CartPage />} />
           <Route path="/login" element={<AuthPage key="login" mode="login" />} />
           <Route path="/register" element={<AuthPage key="register" mode="register" />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/orders" element={<Private><OrdersPage /></Private>} />
           <Route path="/orders/:id" element={<Private><OrderPage /></Private>} />
           <Route path="/admin/*" element={<Admin />} />

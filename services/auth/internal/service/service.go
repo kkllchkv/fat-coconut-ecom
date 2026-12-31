@@ -47,6 +47,7 @@ type User struct {
 	ID           string
 	Email        string
 	PasswordHash string
+	Language     string
 	Role         string // customer или admin
 	CreatedAt    time.Time
 }
@@ -62,13 +63,16 @@ type Session struct {
 // Repository описывает, что нужно правилам от хранилища.
 // Настоящая реализация лежит в пакете repository, в тестах её заменяет заглушка.
 type Repository interface {
-	CreateUser(ctx context.Context, email, passwordHash string) (User, error)
+	CreateUser(ctx context.Context, email, passwordHash, language string) (User, error)
 	UserByEmail(ctx context.Context, email string) (User, error)
 	UserByID(ctx context.Context, id string) (User, error)
 	SaveRefreshToken(ctx context.Context, tokenHash []byte, userID string, expiresAt time.Time) error
 	ReplaceRefreshToken(ctx context.Context, oldHash, newHash []byte, expiresAt time.Time, grace time.Duration) (userID string, err error)
 	// SetPassword меняет пароль и закрывает все сессии пользователя.
 	SetPassword(ctx context.Context, userID, passwordHash string) error
+	SetLanguage(ctx context.Context, userID, language string) (User, error)
+	// SendReset ставит в очередь письмо со ссылкой для нового пароля.
+	SendReset(ctx context.Context, userID, token string, expiresAt time.Time) error
 	SetRole(ctx context.Context, email, role string) error
 	DeleteRefreshToken(ctx context.Context, tokenHash []byte) error
 	Ping(ctx context.Context) error
@@ -76,8 +80,8 @@ type Repository interface {
 
 // Store хранит то, что живёт недолго: счётчики входа и ссылки для нового пароля.
 type Store interface {
-	Hit(ctx context.Context, email string, window time.Duration) (attempt int, resetIn time.Duration, err error)
-	Forget(ctx context.Context, email string) error
+	Hit(ctx context.Context, counter string, window time.Duration) (attempt int, resetIn time.Duration, err error)
+	Forget(ctx context.Context, counter string) error
 	SaveReset(ctx context.Context, tokenHash []byte, userID string, ttl time.Duration) error
 	TakeReset(ctx context.Context, tokenHash []byte) (userID string, err error)
 }
@@ -89,6 +93,13 @@ type TokenManager interface {
 
 // refreshGrace: сколько заменённый refresh-токен ещё принимается.
 const refreshGrace = 10 * time.Second
+
+const (
+	maxResetRequests = 3
+	resetWindow      = 15 * time.Minute
+)
+
+func loginCounter(email string) string { return "login:" + email }
 
 type Config struct {
 	RefreshTTL    time.Duration
@@ -113,9 +124,12 @@ func New(repo Repository, store Store, tokens TokenManager, cfg Config) *Service
 	return &Service{repo: repo, store: store, tokens: tokens, cfg: cfg, dummyHash: dummy}
 }
 
-func (s *Service) Register(ctx context.Context, email, password string) (User, error) {
+func (s *Service) Register(ctx context.Context, email, password, language string) (User, error) {
 	email, err := normalizeEmail(email)
 	if err != nil {
+		return User{}, err
+	}
+	if err := validateLanguage(language); err != nil {
 		return User{}, err
 	}
 	if err := validatePassword(password); err != nil {
@@ -126,7 +140,7 @@ func (s *Service) Register(ctx context.Context, email, password string) (User, e
 	if err != nil {
 		return User{}, fmt.Errorf("хеширование пароля: %w", err)
 	}
-	return s.repo.CreateUser(ctx, email, string(hash))
+	return s.repo.CreateUser(ctx, email, string(hash), language)
 }
 
 func (s *Service) Login(ctx context.Context, email, password string) (Session, error) {
@@ -139,7 +153,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	}
 
 	// Попытку считаем до проверки пароля: иначе сто запросов сразу проверят сто паролей.
-	attempt, resetIn, err := s.store.Hit(ctx, email, s.cfg.LoginWindow)
+	attempt, resetIn, err := s.store.Hit(ctx, loginCounter(email), s.cfg.LoginWindow)
 	if err != nil {
 		slog.Warn("redis: вход без ограничения попыток", "error", err)
 	} else if attempt > s.cfg.LoginAttempts {
@@ -159,7 +173,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
 		return Session{}, ErrInvalidCredentials
 	}
-	if err := s.store.Forget(ctx, email); err != nil {
+	if err := s.store.Forget(ctx, loginCounter(email)); err != nil {
 		slog.Warn("redis: счётчик попыток не сброшен", "error", err)
 	}
 
@@ -170,7 +184,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	return s.newSession(user, refresh)
 }
 
-// Refresh меняет refresh-токен на новый. Старый сразу перестаёт работать.
+// Refresh меняет refresh-токен на новый. Старый работает ещё refreshGrace.
 func (s *Service) Refresh(ctx context.Context, oldToken string) (Session, error) {
 	refresh := newSecret()
 	userID, err := s.repo.ReplaceRefreshToken(ctx, hashToken(oldToken), hashToken(refresh), time.Now().Add(s.cfg.RefreshTTL), refreshGrace)
@@ -199,6 +213,14 @@ func (s *Service) RequestReset(ctx context.Context, email string) error {
 	if err != nil {
 		return err
 	}
+	// Считаем и незнакомые email: если Redis недоступен, ответ для всех один и тот же.
+	attempt, _, err := s.store.Hit(ctx, "reset-requests:"+email, resetWindow)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	if attempt > maxResetRequests {
+		return nil // не даём засыпать чужой ящик письмами
+	}
 	user, err := s.repo.UserByEmail(ctx, email)
 	if errors.Is(err, ErrNotFound) {
 		return nil
@@ -210,7 +232,7 @@ func (s *Service) RequestReset(ctx context.Context, email string) error {
 	if err := s.store.SaveReset(ctx, hashToken(token), user.ID, s.cfg.ResetTTL); err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	return nil
+	return s.repo.SendReset(ctx, user.ID, token, time.Now().Add(s.cfg.ResetTTL))
 }
 
 // ConfirmReset меняет пароль. Сначала проверяется пароль, потом тратится ссылка:
@@ -230,7 +252,28 @@ func (s *Service) ConfirmReset(ctx context.Context, token, password string) erro
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	return s.repo.SetPassword(ctx, userID, string(hash))
+	if err := s.repo.SetPassword(ctx, userID, string(hash)); err != nil {
+		return err
+	}
+	// Человек забыл пароль и, скорее всего, исчерпал попытки. С новым паролем ждать не нужно.
+	if user, err := s.repo.UserByID(ctx, userID); err == nil {
+		_ = s.store.Forget(ctx, loginCounter(user.Email))
+	}
+	return nil
+}
+
+func (s *Service) SetLanguage(ctx context.Context, accessToken, language string) (User, error) {
+	user, err := s.CurrentUser(ctx, accessToken)
+	if err != nil {
+		return User{}, err
+	}
+	if err := validateLanguage(language); err != nil {
+		return User{}, err
+	}
+	if user.Language == language {
+		return user, nil
+	}
+	return s.repo.SetLanguage(ctx, user.ID, language)
 }
 
 // CurrentUser находит пользователя по access-токену.
@@ -284,6 +327,13 @@ func validatePassword(password string) error {
 	// bcrypt учитывает только первые 72 байта. Русская буква занимает два байта.
 	if len(password) > 72 {
 		return ValidationError{Field: "password", Reason: "не длиннее 72 байт"}
+	}
+	return nil
+}
+
+func validateLanguage(language string) error {
+	if language != "en" && language != "vi" {
+		return ValidationError{Field: "language", Reason: "en или vi"}
 	}
 	return nil
 }

@@ -11,6 +11,7 @@
     "amount": 14900,
     "refunded_total": 14900,
     "currency": "RUB",
-    "fully_refunded": true
+    "fully_refunded": true,
+    "user_id": "7d9e1f3a-5b2c-4d6e-8f70-1a2b3c4d5e6f"
   }
 }

@@ -4,6 +4,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/service"
 )
 
@@ -24,13 +26,19 @@ func New(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
 }
 
-func (r *Repository) CreateUser(ctx context.Context, email, passwordHash string) (service.User, error) {
-	row := r.db.QueryRow(ctx, `
-		INSERT INTO users (email, password_hash)
-		VALUES ($1, $2)
-		RETURNING id::text, email, password_hash, role, created_at`, email, passwordHash)
-
-	user, err := scanUser(row)
+func (r *Repository) CreateUser(ctx context.Context, email, passwordHash, language string) (service.User, error) {
+	var user service.User
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		var err error
+		user, err = scanUser(tx.QueryRow(ctx, `
+			INSERT INTO users (email, password_hash, language)
+			VALUES ($1, $2, $3)
+			RETURNING `+userColumns, email, passwordHash, language))
+		if err != nil {
+			return err
+		}
+		return saveUserChanged(ctx, tx, user)
+	})
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 		return service.User{}, service.ErrEmailTaken
@@ -38,16 +46,59 @@ func (r *Repository) CreateUser(ctx context.Context, email, passwordHash string)
 	return user, err
 }
 
+func (r *Repository) SetLanguage(ctx context.Context, userID, language string) (service.User, error) {
+	var user service.User
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		var err error
+		user, err = scanUser(tx.QueryRow(ctx, `
+			UPDATE users SET language = $2 WHERE id = $1 RETURNING `+userColumns, userID, language))
+		if err != nil {
+			return err
+		}
+		return saveUserChanged(ctx, tx, user)
+	})
+	return user, err
+}
+
+func saveUserChanged(ctx context.Context, tx pgx.Tx, user service.User) error {
+	return saveEvent(ctx, tx, events.UserChanged, user.ID,
+		events.UserChangedData{UserID: user.ID, Email: user.Email, Language: user.Language})
+}
+
+func (r *Repository) SendReset(ctx context.Context, userID, token string, expiresAt time.Time) error {
+	return pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		return saveEvent(ctx, tx, events.PasswordResetRequested, userID,
+			events.PasswordResetData{UserID: userID, Token: token, ExpiresAt: expiresAt.UTC()})
+	})
+}
+
+func saveEvent(ctx context.Context, tx pgx.Tx, eventType, userID string, data any) error {
+	rawData, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	var eventID string
+	if err := tx.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&eventID); err != nil {
+		return err
+	}
+	payload, err := json.Marshal(events.Envelope{
+		EventID: eventID, EventType: eventType, Version: 1, OccurredAt: time.Now().UTC(), Data: rawData,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO outbox (topic, key, payload) VALUES ($1, $2, $3)`, events.UsersTopic, userID, payload)
+	return err
+}
+
+const userColumns = `id::text, email, password_hash, role, language, created_at`
+
 func (r *Repository) UserByEmail(ctx context.Context, email string) (service.User, error) {
-	return scanUser(r.db.QueryRow(ctx, `
-		SELECT id::text, email, password_hash, role, created_at
-		FROM users WHERE email = $1`, email))
+	return scanUser(r.db.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE email = $1`, email))
 }
 
 func (r *Repository) UserByID(ctx context.Context, id string) (service.User, error) {
-	return scanUser(r.db.QueryRow(ctx, `
-		SELECT id::text, email, password_hash, role, created_at
-		FROM users WHERE id = $1`, id))
+	return scanUser(r.db.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id))
 }
 
 func (r *Repository) SetPassword(ctx context.Context, userID, passwordHash string) error {
@@ -115,7 +166,7 @@ func (r *Repository) Ping(ctx context.Context) error {
 
 func scanUser(row pgx.Row) (service.User, error) {
 	var u service.User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Language, &u.CreatedAt)
 	return u, notFound(err)
 }
 

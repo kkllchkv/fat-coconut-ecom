@@ -203,12 +203,12 @@ func message(p service.Payment, e service.Event) ([]byte, error) {
 	case e.Refund != nil:
 		eventType = events.PaymentRefunded
 		data = events.PaymentRefundedData{
-			OrderID: p.OrderID, PaymentID: p.ID, RefundID: e.Refund.ID, Kind: string(e.Refund.Kind),
+			OrderID: p.OrderID, UserID: p.UserID, PaymentID: p.ID, RefundID: e.Refund.ID, Kind: string(e.Refund.Kind),
 			Amount: e.Amount, RefundedTotal: e.Total, FullyRefunded: e.Full, Currency: p.Currency,
 		}
 	case e.Paid:
 		eventType = events.PaymentSucceeded
-		data = events.PaymentSucceededData{OrderID: p.OrderID, PaymentID: p.ID, Amount: e.Amount, Currency: p.Currency}
+		data = events.PaymentSucceededData{OrderID: p.OrderID, UserID: p.UserID, PaymentID: p.ID, Amount: e.Amount, Currency: p.Currency}
 	default:
 		eventType = events.PaymentFailed
 		data = events.PaymentFailedData{OrderID: p.OrderID, PaymentID: p.ID, Reason: e.Reason}

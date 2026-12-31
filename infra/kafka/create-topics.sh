@@ -11,7 +11,9 @@ create_topic() {
 
 create_topic orders.events 3
 create_topic payments.events 3
+create_topic users.events 3
 create_topic orders.events.dlq 1
 create_topic payments.events.dlq 1
+create_topic notifications.dlq 1
 
 /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$BOOTSTRAP" --list

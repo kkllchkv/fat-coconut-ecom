@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -16,6 +17,8 @@ type Config struct {
 	RefreshTokenTTL time.Duration
 	CookieSecure    bool
 	RedisURL        string
+	KafkaBrokers    []string
+	OutboxInterval  time.Duration
 	ResetTTL        time.Duration
 	LoginAttempts   int
 	LoginWindow     time.Duration
@@ -47,6 +50,14 @@ func Load() (Config, error) {
 	}
 	if cfg.RedisURL, err = required("REDIS_URL"); err != nil {
 		return cfg, err
+	}
+	brokers, err := required("KAFKA_BROKERS")
+	if err != nil {
+		return cfg, err
+	}
+	cfg.KafkaBrokers = strings.Split(brokers, ",")
+	if cfg.OutboxInterval, err = time.ParseDuration(optional("OUTBOX_INTERVAL", "500ms")); err != nil || cfg.OutboxInterval <= 0 {
+		return cfg, fmt.Errorf("OUTBOX_INTERVAL: нужен срок больше нуля, например 500ms")
 	}
 	if cfg.ResetTTL, err = time.ParseDuration(optional("RESET_TTL", "15m")); err != nil {
 		return cfg, fmt.Errorf("RESET_TTL: %w", err)

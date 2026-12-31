@@ -1,0 +1,249 @@
+openapi: 3.1.0
+info:
+  title: FatCoconut notifications
+  version: 1.0.0
+  description: Письма покупателям. Сервис читает события Kafka и отправляет письма по SMTP. Здесь только
+    просмотр и повтор для администратора
+servers:
+  - url: http://localhost:8084
+security:
+  - bearerAuth: []
+paths:
+  /api/admin/letters:
+    get:
+      operationId: adminListLetters
+      summary: Письма, новые первыми
+      parameters:
+        - name: status
+          in: query
+          description: Статус
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - SENT
+              - FAILED
+              - EXPIRED
+        - name: user_id
+          in: query
+          description: Покупатель
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Размер страницы
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Сколько пропустить
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Страница писем
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - total
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Letter'
+                  total:
+                    type: integer
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/admin/letters/{id}/retry:
+    post:
+      operationId: adminRetryLetter
+      summary: Отправить неудавшееся письмо ещё раз
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Письмо снова в очереди
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Letter'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '404':
+          description: Письма нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: letter_not_found
+                  message: Письма нет
+                  details: {}
+        '409':
+          description: Повторить можно только письмо в статусе FAILED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: letter_not_failed
+                  message: Повторить можно только письмо в статусе FAILED
+                  details: {}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access-токен от auth. RS256, поле sub содержит user_id, поле role роль
+  schemas:
+    Letter:
+      type: object
+      required:
+        - id
+        - event_id
+        - user_id
+        - kind
+        - email
+        - status
+        - attempts
+        - last_error
+        - next_attempt_at
+        - created_at
+        - sent_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Он же в заголовке Message-ID письма
+        event_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - password_reset
+            - payment_succeeded
+            - payment_refunded
+        email:
+          type:
+            - string
+            - 'null'
+          description: Адрес, на который ушло письмо
+        status:
+          type: string
+          enum:
+            - PENDING
+            - SENT
+            - FAILED
+            - EXPIRED
+          description: 'PENDING ждёт отправки или следующей попытки. FAILED больше не отправляется сам.
+            EXPIRED: ссылка в письме устарела раньше, чем его удалось отправить'
+        attempts:
+          type: integer
+        last_error:
+          type:
+            - string
+            - 'null'
+        next_attempt_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        sent_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Машинный код. В тестах проверяйте его, а не message
+            message:
+              type: string
+            details:
+              type: object

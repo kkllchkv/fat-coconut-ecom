@@ -38,6 +38,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /api/auth/refresh", h.refresh)
 	mux.HandleFunc("POST /api/auth/logout", h.logout)
 	mux.HandleFunc("GET /api/auth/me", h.me)
+	mux.HandleFunc("PATCH /api/auth/me", h.updateMe)
 	mux.HandleFunc("POST /api/auth/password-reset", h.requestReset)
 	mux.HandleFunc("POST /api/auth/password-reset/confirm", h.confirmReset)
 	mux.HandleFunc("GET /healthz", h.healthz)
@@ -54,6 +55,7 @@ type userResponse struct {
 	ID        string    `json:"id"`
 	Email     string    `json:"email"`
 	Role      string    `json:"role"`
+	Language  string    `json:"language"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -64,11 +66,14 @@ type tokenResponse struct {
 }
 
 func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
-	var in credentials
+	in := struct {
+		credentials
+		Language string `json:"language"`
+	}{Language: "en"}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	user, err := h.svc.Register(r.Context(), in.Email, in.Password)
+	user, err := h.svc.Register(r.Context(), in.Email, in.Password, in.Language)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -116,17 +121,36 @@ func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
-	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !strings.EqualFold(scheme, "Bearer") || token == "" {
-		writeServiceError(w, r, service.ErrUnauthorized)
-		return
-	}
-	user, err := h.svc.CurrentUser(r.Context(), token)
+	user, err := h.svc.CurrentUser(r.Context(), bearer(r))
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toUserResponse(user))
+}
+
+func (h *Handler) updateMe(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Language string `json:"language"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	user, err := h.svc.SetLanguage(r.Context(), bearer(r), in.Language)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toUserResponse(user))
+}
+
+// bearer достаёт токен из заголовка. Пустая строка не пройдёт проверку подписи.
+func bearer(r *http.Request) string {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return token
 }
 
 func (h *Handler) requestReset(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +222,7 @@ func (h *Handler) setRefreshCookie(w http.ResponseWriter, value string, maxAge i
 }
 
 func toUserResponse(u service.User) userResponse {
-	return userResponse{ID: u.ID, Email: u.Email, Role: u.Role, CreatedAt: u.CreatedAt.UTC()}
+	return userResponse{ID: u.ID, Email: u.Email, Role: u.Role, Language: u.Language, CreatedAt: u.CreatedAt.UTC()}
 }
 
 // writeServiceError сопоставляет ошибку из service с кодом ответа из контракта.

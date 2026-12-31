@@ -1,6 +1,6 @@
 // Запросы к магазину по контрактам из contracts/openapi.
 
-export type User = { id: string; email: string; role: 'customer' | 'admin' }
+export type User = { id: string; email: string; role: 'customer' | 'admin'; language: 'en' | 'vi' }
 
 export type Product = {
   id: number
@@ -178,6 +178,11 @@ export async function logout() {
   await send('POST', '/api/auth/logout')
   accessToken = null
 }
+
+export const requestPasswordReset = (email: string) => send('POST', '/api/auth/password-reset', { email })
+
+export const confirmPasswordReset = (token: string, password: string) =>
+  send('POST', '/api/auth/password-reset/confirm', { token, password })
 
 export const getProducts = (query: string, signal?: AbortSignal): Promise<ProductPage> =>
   send('GET', `/api/products?${query}`, undefined, {}, signal)

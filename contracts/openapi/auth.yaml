@@ -18,7 +18,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Credentials'
+              $ref: '#/components/schemas/Register'
       responses:
         '201':
           description: Создан
@@ -115,8 +115,8 @@ paths:
     post:
       operationId: refresh
       summary: Обновить access-токен по cookie
-      description: Каждый раз выдаётся и новый refresh-токен. Старый принимается ещё 10 секунд, чтобы быстрая
-        перезагрузка страницы не разлогинила покупателя
+      description: Каждый раз выдаётся и новый refresh-токен. Старый принимается ещё 10 секунд, чтобы
+        быстрая перезагрузка страницы не разлогинила покупателя
       security:
         - refreshCookie: []
       responses:
@@ -173,6 +173,49 @@ paths:
                   code: unauthorized
                   message: Нет токена, он неверный или истёк
                   details: {}
+    patch:
+      operationId: updateMe
+      summary: Сменить язык
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - language
+              properties:
+                language:
+                  $ref: '#/components/schemas/Language'
+      responses:
+        '200':
+          description: Пользователь
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
   /api/auth/password-reset:
     post:
       operationId: requestPasswordReset
@@ -206,7 +249,7 @@ paths:
                   message: Запрос не прошёл проверку
                   details: {}
         '503':
-          description: Redis недоступен
+          description: Redis недоступен. Ответ одинаков для любых email
           content:
             application/json:
               schema:
@@ -216,6 +259,8 @@ paths:
                   code: temporarily_unavailable
                   message: Ссылку сейчас не создать
                   details: {}
+      description: Ссылка придёт письмом. На один email не больше 3 писем за 15 минут, лишние запросы
+        тоже получают 202, но письма не будет
   /api/auth/password-reset/confirm:
     post:
       operationId: confirmPasswordReset
@@ -316,6 +361,7 @@ components:
         - id
         - email
         - role
+        - language
         - created_at
       properties:
         id:
@@ -330,6 +376,8 @@ components:
             - customer
             - admin
           description: Администратора назначает команда auth make-admin, через API это сделать нельзя
+        language:
+          $ref: '#/components/schemas/Language'
         created_at:
           type: string
           format: date-time
@@ -369,6 +417,25 @@ components:
               type: string
             details:
               type: object
+    Language:
+      type: string
+      enum:
+        - en
+        - vi
+      description: Язык писем и страницы оплаты
+    Register:
+      allOf:
+        - $ref: '#/components/schemas/Credentials'
+        - type: object
+          required: []
+          properties:
+            language:
+              type: string
+              enum:
+                - en
+                - vi
+              description: Язык писем и страницы оплаты
+              default: en
   securitySchemes:
     bearerAuth:
       type: http

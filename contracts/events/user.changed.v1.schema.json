@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "user.changed v1",
+  "description": "Покупатель зарегистрировался или сменил язык. Незнакомые поля получатель игнорирует",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "version",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Одинаков у дублей, по нему получатель их отсекает"
+    },
+    "event_type": {
+      "const": "user.changed"
+    },
+    "version": {
+      "const": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "email",
+        "language"
+      ],
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "email": {
+          "type": "string",
+          "format": "email"
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "en",
+            "vi"
+          ]
+        }
+      }
+    }
+  }
+}

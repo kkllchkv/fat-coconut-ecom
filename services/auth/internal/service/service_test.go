@@ -12,13 +12,14 @@ import (
 type fakeRepo struct {
 	users   map[string]User
 	refresh map[string]string
+	sent    []string // токены из писем для нового пароля
 }
 
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{users: map[string]User{}, refresh: map[string]string{}}
 }
 
-func (f *fakeRepo) CreateUser(_ context.Context, email, hash string) (User, error) {
+func (f *fakeRepo) CreateUser(_ context.Context, email, hash, language string) (User, error) {
 	if _, taken := f.users[email]; taken {
 		return User{}, ErrEmailTaken
 	}
@@ -59,6 +60,13 @@ func (f *fakeRepo) ReplaceRefreshToken(_ context.Context, oldHash, newHash []byt
 
 func (f *fakeRepo) DeleteRefreshToken(_ context.Context, hash []byte) error {
 	delete(f.refresh, string(hash))
+	return nil
+}
+
+func (f *fakeRepo) SetLanguage(context.Context, string, string) (User, error) { return User{}, nil }
+
+func (f *fakeRepo) SendReset(_ context.Context, _, token string, _ time.Time) error {
+	f.sent = append(f.sent, token)
 	return nil
 }
 
@@ -151,7 +159,7 @@ func TestRegisterValidation(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			svc := New(newFakeRepo(), newFakeStore(), fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 5, LoginWindow: time.Minute})
-			_, err := svc.Register(context.Background(), c.email, c.password)
+			_, err := svc.Register(context.Background(), c.email, c.password, "en")
 
 			var invalid ValidationError
 			errors.As(err, &invalid)
@@ -166,14 +174,14 @@ func TestSessionLifecycle(t *testing.T) {
 	ctx := context.Background()
 	svc := New(newFakeRepo(), newFakeStore(), fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 5, LoginWindow: time.Minute})
 
-	user, err := svc.Register(ctx, " Buyer@Example.com ", "password")
+	user, err := svc.Register(ctx, " Buyer@Example.com ", "password", "en")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if user.Email != "buyer@example.com" || user.PasswordHash == "password" {
 		t.Fatalf("email не приведён к нижнему регистру или пароль не захеширован: %+v", user)
 	}
-	if _, err := svc.Register(ctx, "BUYER@example.com", "password"); !errors.Is(err, ErrEmailTaken) {
+	if _, err := svc.Register(ctx, "BUYER@example.com", "password", "en"); !errors.Is(err, ErrEmailTaken) {
 		t.Fatalf("ожидали ErrEmailTaken, получили %v", err)
 	}
 	if _, err := svc.Login(ctx, "buyer@example.com", "wrong password"); !errors.Is(err, ErrInvalidCredentials) {
@@ -206,7 +214,7 @@ func TestLoginLimit(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
 	s := New(newFakeRepo(), store, fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 2, LoginWindow: time.Minute})
-	if _, err := s.Register(ctx, "a@b.co", "password"); err != nil {
+	if _, err := s.Register(ctx, "a@b.co", "password", "en"); err != nil {
 		t.Fatal(err)
 	}
 	login := func(password string) error { _, err := s.Login(ctx, "a@b.co", password); return err }
@@ -229,23 +237,33 @@ func TestLoginLimit(t *testing.T) {
 
 func TestResetPassword(t *testing.T) {
 	ctx := context.Background()
-	store := newFakeStore()
-	s := New(newFakeRepo(), store, fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 5, LoginWindow: time.Minute})
-	user, err := s.Register(ctx, "a@b.co", "password")
-	if err != nil {
+	repo, store := newFakeRepo(), newFakeStore()
+	s := New(repo, store, fakeTokens{}, Config{RefreshTTL: time.Hour, LoginAttempts: 5, LoginWindow: time.Minute})
+	if _, err := s.Register(ctx, "a@b.co", "password", "en"); err != nil {
 		t.Fatal(err)
 	}
 	session, _ := s.Login(ctx, "a@b.co", "password")
-	store.resets[string(hashToken("link"))] = user.ID
+	if err := s.RequestReset(ctx, "nobody@b.co"); err != nil || len(repo.sent) != 0 {
+		t.Fatal("незнакомый email не ошибка:", err)
+	}
+	for range maxResetRequests + 2 {
+		if err := s.RequestReset(ctx, "a@b.co"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(repo.sent) != maxResetRequests {
+		t.Fatal("писем должно быть не больше предела:", len(repo.sent))
+	}
+	link := repo.sent[0]
 
 	var invalid ValidationError
-	if err := s.ConfirmReset(ctx, "link", "short"); !errors.As(err, &invalid) {
+	if err := s.ConfirmReset(ctx, link, "short"); !errors.As(err, &invalid) {
 		t.Fatal(err)
 	}
-	if err := s.ConfirmReset(ctx, "link", "new-password"); err != nil {
+	if err := s.ConfirmReset(ctx, link, "new-password"); err != nil {
 		t.Fatal(err) // короткий пароль ссылку не потратил
 	}
-	if err := s.ConfirmReset(ctx, "link", "new-password"); !errors.Is(err, ErrResetExpired) {
+	if err := s.ConfirmReset(ctx, link, "new-password"); !errors.Is(err, ErrResetExpired) {
 		t.Fatal(err)
 	}
 	if _, err := s.Refresh(ctx, session.RefreshToken); !errors.Is(err, ErrUnauthorized) {
@@ -254,7 +272,10 @@ func TestResetPassword(t *testing.T) {
 	if _, err := s.Login(ctx, "a@b.co", "new-password"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RequestReset(ctx, "nobody@b.co"); err != nil || len(store.resets) != 0 {
-		t.Fatal("незнакомый email не ошибка:", err)
+	store.err = errors.New("redis недоступен")
+	for _, email := range []string{"a@b.co", "nobody@b.co"} {
+		if err := s.RequestReset(ctx, email); !errors.Is(err, ErrUnavailable) {
+			t.Fatal("ответ не должен выдавать, есть ли такой email:", email, err)
+		}
 	}
 }
