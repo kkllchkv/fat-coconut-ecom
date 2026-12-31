@@ -70,10 +70,11 @@ curl -i localhost:8081/api/auth/me -H "Authorization: Bearer $FAKE"
 ```bash
 cp /tmp/fc-cookies /tmp/fc-cookies-old
 curl -i -X POST -b /tmp/fc-cookies -c /tmp/fc-cookies localhost:8081/api/auth/refresh
+sleep 11
 curl -i -X POST -b /tmp/fc-cookies-old localhost:8081/api/auth/refresh
 ```
 
-Первый запрос даёт новую пару токенов. Второй идёт со старой cookie и получает `401`: refresh-токен одноразовый. Если его украдут, пользоваться им одновременно с вами не выйдет.
+Первый запрос даёт новую пару токенов. Второй идёт со старой cookie и получает `401`: refresh-токен одноразовый. Пауза нужна потому, что ещё 10 секунд старый токен работает. Иначе быстрая двойная перезагрузка страницы, когда ответ с новой cookie потерялся, выкидывала бы из аккаунта. Если его украдут, пользоваться им одновременно с вами не выйдет.
 
 ## 7. Выход и сюрприз
 

@@ -7,9 +7,11 @@
 - [docs/stage-2-auth.md](docs/stage-2-auth.md): авторизация руками, пошаговые команды
 - [docs/stage-2-orders.md](docs/stage-2-orders.md): заказ и события Kafka руками
 - [docs/stage-2-payments.md](docs/stage-2-payments.md): оплата и сбои шлюза руками
-- `services/auth`: регистрация, вход и выдача JWT, на Go
-- `services/orders`: каталог, заказы и события Kafka, на Go
-- `services/payments`: платежи, вебхуки и сверка со шлюзом, на Go
+- [docs/stage-2-extras.md](docs/stage-2-extras.md): админка, возвраты, промокоды, письма и Redis руками
+- `services/auth`: регистрация, вход, сброс пароля и выдача JWT, на Go
+- `services/orders`: каталог, корзина, промокоды, отзывы и заказы, на Go
+- `services/payments`: платежи, возвраты, вебхуки и сверка со шлюзом, на Go
+- `services/notifications`: письма об оплате, возврате и сбросе пароля, на Go
 - `services/gateway`: тестовый платёжный шлюз с управляемыми сбоями, на Go
-- `web/`: интерфейс на React и nginx, единый вход в магазин
+- `web/`: интерфейс и админка на React и nginx, единый вход в магазин
 - `infra/`: скрипты подготовки PostgreSQL и Kafka
