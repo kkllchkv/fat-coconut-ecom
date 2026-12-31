@@ -140,7 +140,7 @@ services:
       auth-migrate:
         condition: service_completed_successfully
       redis:
-        condition: service_healthy
+        condition: service_started # без Redis магазин тоже работает
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8081/readyz" ]
@@ -180,7 +180,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
       redis:
-        condition: service_healthy
+        condition: service_started # без Redis магазин тоже работает
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8082/readyz" ]
@@ -245,7 +245,7 @@ services:
       kafka-init:
         condition: service_completed_successfully
       redis:
-        condition: service_healthy
+        condition: service_started # без Redis магазин тоже работает
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8083/readyz" ]
