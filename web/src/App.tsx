@@ -1,0 +1,82 @@
+import { useEffect, type ReactNode } from 'react'
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
+import { logout } from './api'
+import { clearCart, useCart } from './cart'
+import { AuthPage } from './pages/AuthPage'
+import { CartPage } from './pages/CartPage'
+import { CatalogPage } from './pages/CatalogPage'
+import { OrderPage } from './pages/OrderPage'
+import { OrdersPage } from './pages/OrdersPage'
+import { useSession } from './session'
+
+export function App() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+
+  return (
+    <>
+      <Header />
+      <main>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/login" element={<AuthPage key="login" mode="login" />} />
+          <Route path="/register" element={<AuthPage key="register" mode="register" />} />
+          <Route path="/orders" element={<Private><OrdersPage /></Private>} />
+          <Route path="/orders/:id" element={<Private><OrderPage /></Private>} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </main>
+    </>
+  )
+}
+
+function Header() {
+  const { user, loading, setUser } = useSession()
+  const navigate = useNavigate()
+  const count = Object.values(useCart()).reduce((sum, n) => sum + n, 0)
+
+  async function leave() {
+    // Даже если связи нет, на этом экране покупатель выходит.
+    await logout().catch(() => {})
+    clearCart()
+    navigate('/')
+    setUser(null)
+  }
+
+  return (
+    <header>
+      <Link to="/" className="logo" data-testid="nav-home">FatCoconut</Link>
+      <nav aria-label="Основное меню">
+        {user && <NavLink to="/orders" data-testid="nav-orders">Заказы</NavLink>}
+        <NavLink to="/cart" data-testid="nav-cart">
+          Корзина{count > 0 && <span className="badge" data-testid="cart-count">{count}</span>}
+        </NavLink>
+        {!loading && !user && <NavLink to="/login" data-testid="nav-login">Войти</NavLink>}
+        {user && (
+          <button type="button" className="link" onClick={leave} title={user.email} data-testid="logout">Выйти</button>
+        )}
+      </nav>
+    </header>
+  )
+}
+
+// Private показывает страницу только после входа и запоминает, куда вернуться.
+function Private({ children }: { children: ReactNode }) {
+  const { user, loading } = useSession()
+  const { pathname } = useLocation()
+  if (loading) return <p className="muted" role="status">Загружаем…</p>
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(pathname)}`} replace />
+  return children
+}
+
+function NotFound() {
+  return (
+    <section className="empty" data-testid="not-found">
+      <h1>Такой страницы нет</h1>
+      <Link to="/" className="button">Открыть каталог</Link>
+    </section>
+  )
+}

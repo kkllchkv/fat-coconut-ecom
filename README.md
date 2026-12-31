@@ -11,4 +11,5 @@
 - `services/orders`: каталог, заказы и события Kafka, на Go
 - `services/payments`: платежи, вебхуки и сверка со шлюзом, на Go
 - `services/gateway`: тестовый платёжный шлюз с управляемыми сбоями, на Go
+- `web/`: интерфейс на React и nginx, единый вход в магазин
 - `infra/`: скрипты подготовки PostgreSQL и Kafka
