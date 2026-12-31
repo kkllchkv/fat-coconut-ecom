@@ -64,6 +64,40 @@ services:
 
     command: ["bash", "/scripts/create-topics.sh"]
 
+  auth-migrate:
+    build: ./services/auth
+    command: ["migrate"]
+
+    environment:
+      DATABASE_URL: postgres://auth_user:${AUTH_DB_PASSWORD}@postgres:5432/auth_db
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  auth:
+    build: ./services/auth
+    environment:
+      DATABASE_URL: postgres://auth_user:${AUTH_DB_PASSWORD}@postgres:5432/auth_db
+      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private.pem
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+
+    ports:
+      - "127.0.0.1:8081:8081"
+
+    volumes:
+      - ./secrets/jwt_private.pem:/run/secrets/jwt_private.pem:ro
+
+    depends_on:
+      auth-migrate:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8081/readyz" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   postgres-data:
   kafka-data:

@@ -1,0 +1,188 @@
+// Package handler принимает HTTP-запросы: разбирает JSON, вызывает service
+// и превращает результат в ответ по контракту contracts/openapi/auth.yaml.
+package handler
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/service"
+)
+
+const (
+	refreshCookie = "refresh_token"
+	cookiePath    = "/api/auth"
+	maxBodyBytes  = 1 << 20 // 1 МБ
+)
+
+type Handler struct {
+	svc          *service.Service
+	cookieSecure bool
+}
+
+func New(svc *service.Service, cookieSecure bool) *Handler {
+	return &Handler{svc: svc, cookieSecure: cookieSecure}
+}
+
+// Routes связывает метод и путь с функцией. Отсюда удобно начинать чтение.
+func (h *Handler) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/auth/register", h.register)
+	mux.HandleFunc("POST /api/auth/login", h.login)
+	mux.HandleFunc("POST /api/auth/refresh", h.refresh)
+	mux.HandleFunc("POST /api/auth/logout", h.logout)
+	mux.HandleFunc("GET /api/auth/me", h.me)
+	mux.HandleFunc("GET /healthz", h.healthz)
+	mux.HandleFunc("GET /readyz", h.readyz)
+	return logRequests(mux)
+}
+
+type credentials struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type userResponse struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type tokenResponse struct {
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	ExpiresIn   int    `json:"expires_in"`
+}
+
+func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
+	var in credentials
+	if !readJSON(w, r, &in) {
+		return
+	}
+	user, err := h.svc.Register(r.Context(), in.Email, in.Password)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toUserResponse(user))
+}
+
+func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+	var in credentials
+	if !readJSON(w, r, &in) {
+		return
+	}
+	session, err := h.svc.Login(r.Context(), in.Email, in.Password)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	h.writeSession(w, session)
+}
+
+func (h *Handler) refresh(w http.ResponseWriter, r *http.Request) {
+	cookie, err := r.Cookie(refreshCookie)
+	if err != nil {
+		writeServiceError(w, r, service.ErrUnauthorized)
+		return
+	}
+	session, err := h.svc.Refresh(r.Context(), cookie.Value)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	h.writeSession(w, session)
+}
+
+func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
+	// Нет cookie значит, что выходить не из чего. Это тоже успех.
+	if cookie, err := r.Cookie(refreshCookie); err == nil {
+		if err := h.svc.Logout(r.Context(), cookie.Value); err != nil {
+			writeServiceError(w, r, err)
+			return
+		}
+	}
+	h.setRefreshCookie(w, "", -1)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") || token == "" {
+		writeServiceError(w, r, service.ErrUnauthorized)
+		return
+	}
+	user, err := h.svc.CurrentUser(r.Context(), token)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toUserResponse(user))
+}
+
+// healthz отвечает, пока жив процесс. readyz отвечает, только если доступна база.
+func (h *Handler) healthz(w http.ResponseWriter, _ *http.Request) {
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := h.svc.Ready(ctx); err != nil {
+		slog.Warn("база недоступна", "error", err)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) writeSession(w http.ResponseWriter, s service.Session) {
+	h.setRefreshCookie(w, s.RefreshToken, int(s.RefreshTTL.Seconds()))
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, tokenResponse{
+		AccessToken: s.AccessToken,
+		TokenType:   "Bearer",
+		ExpiresIn:   int(s.ExpiresIn.Seconds()),
+	})
+}
+
+// setRefreshCookie: HttpOnly прячет токен от JavaScript, Path ограничивает cookie путями auth.
+func (h *Handler) setRefreshCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     refreshCookie,
+		Value:    value,
+		Path:     cookiePath,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   h.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func toUserResponse(u service.User) userResponse {
+	return userResponse{ID: u.ID, Email: u.Email, CreatedAt: u.CreatedAt.UTC()}
+}
+
+// writeServiceError сопоставляет ошибку из service с кодом ответа из контракта.
+func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
+	var invalid service.ValidationError
+	switch {
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
+			map[string]any{"field": invalid.Field, "reason": invalid.Reason})
+	case errors.Is(err, service.ErrEmailTaken):
+		writeError(w, http.StatusConflict, "email_taken", "Email уже занят", nil)
+	case errors.Is(err, service.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Неверный email или пароль", nil)
+	case errors.Is(err, service.ErrUnauthorized):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Нет токена, он неверный или истёк", nil)
+	default:
+		// Подробности идут в лог, клиенту их не показываем.
+		slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Внутренняя ошибка", nil)
+	}
+}

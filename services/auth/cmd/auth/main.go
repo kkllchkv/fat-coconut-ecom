@@ -1,0 +1,102 @@
+// Точка входа сервиса auth. Здесь только сборка частей вместе, без правил и SQL.
+//
+//	auth          запустить HTTP-сервер
+//	auth migrate  применить миграции и завершиться
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/config"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/handler"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/repository"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/token"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/migrations"
+)
+
+func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "auth"))
+
+	// Docker при остановке присылает SIGTERM. Тогда ctx отменяется, и сервис завершается аккуратно.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := run(ctx, os.Args[1:]); err != nil {
+		slog.Error("сервис остановлен с ошибкой", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		if args[0] != "migrate" {
+			return fmt.Errorf("неизвестная команда %q", args[0])
+		}
+		databaseURL, err := config.DatabaseURL()
+		if err != nil {
+			return err
+		}
+		return migrations.Up(ctx, databaseURL)
+	}
+	return serve(ctx)
+}
+
+func serve(ctx context.Context) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+
+	db, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("подключение к базе: %w", err)
+	}
+	defer db.Close()
+
+	tokens, err := token.NewManager(cfg.PrivateKeyFile, cfg.AccessTokenTTL)
+	if err != nil {
+		return err
+	}
+
+	// Слои собираются снизу вверх: база → правила → HTTP.
+	repo := repository.New(db)
+	svc := service.New(repo, tokens, cfg.RefreshTokenTTL)
+	h := handler.New(svc, cfg.CookieSecure)
+
+	server := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           h.Routes(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	// Сервер работает в отдельной горутине, а эта функция ждёт ошибку или сигнал остановки.
+	failed := make(chan error, 1)
+	go func() { failed <- server.ListenAndServe() }()
+	slog.Info("сервис запущен", "addr", cfg.HTTPAddr)
+
+	select {
+	case err := <-failed:
+		return fmt.Errorf("HTTP-сервер: %w", err)
+	case <-ctx.Done():
+	}
+
+	// Даём начатым запросам до 10 секунд, чтобы закончиться.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("остановка: %w", err)
+	}
+	slog.Info("сервис остановлен")
+	return nil
+}
