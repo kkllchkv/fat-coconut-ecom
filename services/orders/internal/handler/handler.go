@@ -1,0 +1,251 @@
+// Package handler принимает HTTP-запросы: проверяет токен, разбирает JSON, вызывает service
+// и превращает результат в ответ по контракту contracts/openapi/orders.yaml.
+package handler
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/events"
+	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/service"
+)
+
+const maxBodyBytes = 1 << 20 // 1 МБ
+
+type TokenVerifier interface {
+	Verify(token string) (userID string, err error)
+}
+
+type Handler struct {
+	svc    *service.Service
+	tokens TokenVerifier
+	ready  func(ctx context.Context) error
+}
+
+func New(svc *service.Service, tokens TokenVerifier, ready func(ctx context.Context) error) *Handler {
+	return &Handler{svc: svc, tokens: tokens, ready: ready}
+}
+
+// Routes связывает метод и путь с функцией. Каталог открыт всем, заказы требуют токен.
+func (h *Handler) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/products", h.listProducts)
+	mux.HandleFunc("GET /api/products/{id}", h.getProduct)
+	mux.HandleFunc("POST /api/orders", h.withUser(h.createOrder))
+	mux.HandleFunc("GET /api/orders", h.withUser(h.listOrders))
+	mux.HandleFunc("GET /api/orders/{id}", h.withUser(h.getOrder))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("GET /readyz", h.readyz)
+	return logRequests(mux)
+}
+
+type productResponse struct {
+	ID          int    `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	VolumeML    int    `json:"volume_ml"`
+	Price       int64  `json:"price"`
+	Currency    string `json:"currency"`
+	Available   int    `json:"available"`
+	ImageURL    string `json:"image_url"`
+}
+
+type orderResponse struct {
+	ID        string              `json:"id"`
+	Status    service.Status      `json:"status"`
+	Items     []orderItemResponse `json:"items"`
+	Amount    int64               `json:"amount"`
+	Currency  string              `json:"currency"`
+	CreatedAt time.Time           `json:"created_at"`
+	UpdatedAt time.Time           `json:"updated_at"`
+}
+
+type orderItemResponse struct {
+	ProductID int    `json:"product_id"`
+	Name      string `json:"name"`
+	Quantity  int    `json:"quantity"`
+	Price     int64  `json:"price"`
+}
+
+// page это страница любого списка: товаров или заказов.
+type page[T any] struct {
+	Items []T `json:"items"`
+	Total int `json:"total"`
+}
+
+func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
+	limit, offset, err := pagination(r)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	products, total, err := h.svc.Products(r.Context(), limit, offset)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page[productResponse]{Items: convert(products, toProductResponse), Total: total})
+}
+
+func (h *Handler) getProduct(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
+	if err != nil {
+		writeServiceError(w, r, service.ErrProductNotFound)
+		return
+	}
+	product, err := h.svc.Product(r.Context(), int(id))
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toProductResponse(product))
+}
+
+func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request, userID string) {
+	key := r.Header.Get("Idempotency-Key")
+	if !events.IsUUID(key) {
+		writeServiceError(w, r, service.ValidationError{Field: "Idempotency-Key", Reason: "нужен заголовок с UUID"})
+		return
+	}
+	var in struct {
+		Items []service.RequestedItem `json:"items"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	for _, item := range in.Items {
+		if item.ProductID != int(int32(item.ProductID)) {
+			writeServiceError(w, r, service.ErrProductNotFound)
+			return
+		}
+	}
+	order, created, err := h.svc.CreateOrder(r.Context(), userID, key, in.Items)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, toOrderResponse(order))
+}
+
+func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request, userID string) {
+	limit, offset, err := pagination(r)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	orders, total, err := h.svc.Orders(r.Context(), userID, limit, offset)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page[orderResponse]{Items: convert(orders, toOrderResponse), Total: total})
+}
+
+func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request, userID string) {
+	id := r.PathValue("id")
+	if !events.IsUUID(id) {
+		writeServiceError(w, r, service.ErrOrderNotFound)
+		return
+	}
+	order, err := h.svc.Order(r.Context(), userID, id)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toOrderResponse(order))
+}
+
+func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := h.ready(ctx); err != nil {
+		slog.Warn("сервис не готов", "error", err)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// withUser пускает дальше только с действующим токеном и передаёт id пользователя.
+func (h *Handler) withUser(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		userID, err := h.tokens.Verify(token)
+		if !strings.EqualFold(scheme, "Bearer") || err != nil {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Нет токена, он неверный или истёк", nil)
+			return
+		}
+		next(w, r, userID)
+	}
+}
+
+func pagination(r *http.Request) (limit, offset int, err error) {
+	if limit, err = intParam(r, "limit", 20, 1, 100); err != nil {
+		return 0, 0, err
+	}
+	offset, err = intParam(r, "offset", 0, 0, 1_000_000)
+	return limit, offset, err
+}
+
+func intParam(r *http.Request, name string, fallback, low, high int) (int, error) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < low || value > high {
+		return 0, service.ValidationError{Field: name, Reason: "число от " + strconv.Itoa(low) + " до " + strconv.Itoa(high)}
+	}
+	return value, nil
+}
+
+func toProductResponse(p service.Product) productResponse { return productResponse(p) }
+
+func toOrderResponse(o service.Order) orderResponse {
+	return orderResponse{
+		ID: o.ID, Status: o.Status, Amount: o.Amount, Currency: o.Currency,
+		CreatedAt: o.CreatedAt.UTC(), UpdatedAt: o.UpdatedAt.UTC(),
+		Items: convert(o.Items, func(i service.OrderItem) orderItemResponse { return orderItemResponse(i) }),
+	}
+}
+
+// convert применяет функцию к каждому элементу. Пустой список остаётся [], а не null.
+func convert[A, B any](in []A, f func(A) B) []B {
+	out := make([]B, len(in))
+	for i, v := range in {
+		out[i] = f(v)
+	}
+	return out
+}
+
+// writeServiceError сопоставляет ошибку из service с кодом ответа из контракта.
+func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
+	var invalid service.ValidationError
+	var outOfStock service.OutOfStockError
+	switch {
+	case errors.As(err, &invalid):
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
+			map[string]any{"field": invalid.Field, "reason": invalid.Reason})
+	case errors.As(err, &outOfStock):
+		writeError(w, http.StatusConflict, "out_of_stock", "Недостаточно товара",
+			map[string]any{"product_id": outOfStock.ProductID, "available": outOfStock.Available})
+	case errors.Is(err, service.ErrKeyReused):
+		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "Этот Idempotency-Key уже использован с другим заказом", nil)
+	case errors.Is(err, service.ErrProductNotFound):
+		writeError(w, http.StatusNotFound, "product_not_found", "Товар не найден", nil)
+	case errors.Is(err, service.ErrOrderNotFound):
+		writeError(w, http.StatusNotFound, "order_not_found", "Заказа нет или он чужой", nil)
+	default:
+		slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "Внутренняя ошибка", nil)
+	}
+}

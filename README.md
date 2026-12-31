@@ -5,5 +5,7 @@
 - [contracts/](contracts/README.md): API и события
 - [docs/stage-1-compose.md](docs/stage-1-compose.md): задание этапа 1
 - [docs/stage-2-auth.md](docs/stage-2-auth.md): авторизация руками, пошаговые команды
+- [docs/stage-2-orders.md](docs/stage-2-orders.md): заказ и события Kafka руками
 - `services/auth`: регистрация, вход и выдача JWT, на Go
+- `services/orders`: каталог, заказы и события Kafka, на Go
 - `infra/`: скрипты подготовки PostgreSQL и Kafka

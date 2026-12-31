@@ -98,6 +98,42 @@ services:
       timeout: 3s
       retries: 20
 
+  orders-migrate:
+    build: ./services/orders
+    command: ["migrate"]
+
+    environment:
+      DATABASE_URL: postgres://orders_user:${ORDERS_DB_PASSWORD}@postgres:5432/orders_db
+
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  orders:
+    build: ./services/orders
+    environment:
+      DATABASE_URL: postgres://orders_user:${ORDERS_DB_PASSWORD}@postgres:5432/orders_db
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public.pem
+      KAFKA_BROKERS: kafka:29092
+
+    ports:
+      - "127.0.0.1:8082:8082"
+
+    volumes:
+      - ./secrets/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+
+    depends_on:
+      orders-migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8082/readyz" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   postgres-data:
   kafka-data:
