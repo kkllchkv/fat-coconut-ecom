@@ -1,0 +1,16 @@
+{
+  "event_id": "c2a4f0de-8a0b-4a35-9d1e-0c3b5f6a7d21",
+  "event_type": "payment.refunded",
+  "version": 1,
+  "occurred_at": "2027-01-15T10:20:30Z",
+  "data": {
+    "order_id": "5f0c7a52-3b1e-4c8e-9f4d-2a6b8c0d1e2f",
+    "payment_id": "0d3c9b8a-7f6e-4d5c-9b4a-392817161504",
+    "refund_id": "9b1d5c3e-2f4a-4b6c-8d7e-6f5a4b3c2d1e",
+    "kind": "requested",
+    "amount": 14900,
+    "refunded_total": 14900,
+    "currency": "RUB",
+    "fully_refunded": true
+  }
+}

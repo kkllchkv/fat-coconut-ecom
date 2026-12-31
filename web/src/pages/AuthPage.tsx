@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router'
-import { errorText, login, register } from '../api'
+import { login, register } from '../api'
+import { useI18n } from '../i18n'
 import { useSession } from '../session'
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
+  const { t, errorText } = useI18n()
   const { user, setUser } = useSession()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -34,25 +36,25 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const query = params.size > 0 ? `?${params}` : ''
   return (
     <section className="narrow">
-      <h1>{isLogin ? 'Вход' : 'Регистрация'}</h1>
+      <h1>{isLogin ? t.auth.login : t.auth.register}</h1>
       <form onSubmit={submit} data-testid={`${mode}-form`}>
-        <label htmlFor="email">Email</label>
+        <label htmlFor="email">{t.auth.email}</label>
         <input id="email" name="email" type="email" autoComplete="email" required data-testid="email" />
-        <label htmlFor="password">Пароль</label>
+        <label htmlFor="password">{t.auth.password}</label>
         <input
           id="password" name="password" type="password" required data-testid="password"
           minLength={isLogin ? undefined : 8}
           autoComplete={isLogin ? 'current-password' : 'new-password'}
           aria-describedby={isLogin ? undefined : 'password-hint'}
         />
-        {!isLogin && <p className="hint" id="password-hint">От 8 символов</p>}
+        {!isLogin && <p className="hint" id="password-hint">{t.auth.passwordHint}</p>}
         {error && <p className="error" role="alert" data-testid="form-error">{error}</p>}
-        <button type="submit" disabled={busy} data-testid="submit">{isLogin ? 'Войти' : 'Зарегистрироваться'}</button>
+        <button type="submit" disabled={busy} data-testid="submit">{isLogin ? t.auth.signIn : t.auth.signUp}</button>
       </form>
       <p className="muted">
-        {isLogin ? 'Ещё нет аккаунта? ' : 'Уже есть аккаунт? '}
+        {isLogin ? t.auth.noAccount : t.auth.haveAccount}{' '}
         <Link to={(isLogin ? '/register' : '/login') + query} data-testid="switch-mode">
-          {isLogin ? 'Зарегистрируйтесь' : 'Войдите'}
+          {isLogin ? t.auth.toRegister : t.auth.toLogin}
         </Link>
       </p>
     </section>

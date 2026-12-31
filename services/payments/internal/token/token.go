@@ -29,9 +29,18 @@ func NewVerifier(publicKeyFile string) (*Verifier, error) {
 	return &Verifier{key: key}, nil
 }
 
-// Verify проверяет подпись, срок и издателя и возвращает id пользователя.
-func (v *Verifier) Verify(raw string) (string, error) {
-	var claims jwt.RegisteredClaims
+// User это владелец токена.
+type User struct {
+	ID    string
+	Admin bool
+}
+
+// Verify проверяет подпись, срок и издателя и возвращает пользователя.
+func (v *Verifier) Verify(raw string) (User, error) {
+	var claims struct {
+		jwt.RegisteredClaims
+		Role string `json:"role"`
+	}
 	_, err := jwt.ParseWithClaims(raw, &claims,
 		func(*jwt.Token) (any, error) { return v.key, nil },
 		jwt.WithValidMethods([]string{"RS256"}),
@@ -39,10 +48,10 @@ func (v *Verifier) Verify(raw string) (string, error) {
 		jwt.WithExpirationRequired(),
 	)
 	if err != nil {
-		return "", err
+		return User{}, err
 	}
 	if claims.Subject == "" {
-		return "", errors.New("в токене нет sub")
+		return User{}, errors.New("в токене нет sub")
 	}
-	return claims.Subject, nil
+	return User{ID: claims.Subject, Admin: claims.Role == "admin"}, nil
 }

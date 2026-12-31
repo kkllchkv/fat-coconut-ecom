@@ -114,7 +114,8 @@ paths:
   /v1/sessions/{id}/expire:
     post:
       operationId: expireSession
-      summary: Закрыть сессию. Уже завершённая сессия не меняется, возвращается её статус
+      summary: Закрыть сессию. Сессия в статусе PROCESSING и завершённая сессия не меняются, возвращается
+        их статус
       parameters:
         - name: id
           in: path
@@ -150,6 +151,179 @@ paths:
                   code: session_not_found
                   message: Сессия не найдена
                   details: {}
+  /v1/refunds:
+    post:
+      operationId: createRefund
+      summary: Вернуть деньги по сессии
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Номер возврата в магазине
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRefund'
+      responses:
+        '201':
+          description: Возврат принят
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '200':
+          description: 'Повтор: прежний возврат'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '404':
+          description: Сессия не найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: session_not_found
+                  message: Сессия не найдена
+                  details: {}
+        '409':
+          description: Сессия не оплачена или возвратов больше, чем списано
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: refund_exceeds_captured
+                  message: Возвратов больше, чем списано
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+        '500':
+          description: Сбой по сценарию http_500
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: internal_error
+                  message: Сбой по сценарию http_500
+                  details: {}
+  /v1/refunds/{id}:
+    get:
+      operationId: getRefund
+      summary: Статус возврата
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Возврат
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '404':
+          description: Возврат не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: refund_not_found
+                  message: Возврат не найден
+                  details: {}
+  /v1/registry:
+    get:
+      operationId: getRegistry
+      summary: Реестр операций за период по полю finished_at
+      parameters:
+        - name: from
+          in: query
+          description: Начало включительно
+          schema:
+            type: string
+            format: date-time
+          required: true
+        - name: to
+          in: query
+          description: Конец, не включая
+          schema:
+            type: string
+            format: date-time
+          required: true
+      responses:
+        '200':
+          description: Реестр
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Registry'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
   /pay/{id}:
     get:
       operationId: payPage
@@ -177,8 +351,10 @@ paths:
     post:
       operationId: pay
       summary: Оплатить тестовой картой. Форму отправляет страница оплаты
-      description: 4242 4242 4242 4242 проходит, 4000 0000 0000 0002 отклоняется (card_declined), на 4000 0000 0000 9995
-        не хватает средств (insufficient_funds). Пробелы в номере не важны
+      description: '4242 4242 4242 4242 проходит, 4000 0000 0000 0002 отклоняется (card_declined), на
+        4000 0000 0000 9995 не хватает средств (insufficient_funds). Пробелы в номере не важны. Карта
+        4000 0027 6000 3184 открывает подтверждение банка: код 1234 верный, после трёх неверных оплата
+        отклоняется (authentication_failed)'
       security: []
       parameters:
         - name: id
@@ -198,8 +374,14 @@ paths:
                 card_number:
                   type: string
       responses:
+        '200':
+          description: 'Нужно подтверждение банка: страница с окном /3ds/{id}'
+          content:
+            text/html:
+              schema:
+                type: string
         '303':
-          description: Сессия завершена, в том числе отказом. Браузер возвращается на return_url
+          description: Карта принята в работу, итог может быть и отказом. Браузер возвращается на return_url
         '404':
           description: Сессии нет
           content:
@@ -214,6 +396,70 @@ paths:
                 type: string
         '422':
           description: Это не тестовая карта, сессия осталась открытой
+          content:
+            text/html:
+              schema:
+                type: string
+  /3ds/{id}:
+    get:
+      operationId: threeDSPage
+      summary: Окно подтверждения банка, открывается в iframe
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Форма кода
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          description: Подтверждение не требуется
+          content:
+            text/html:
+              schema:
+                type: string
+    post:
+      operationId: threeDSConfirm
+      summary: Отправить код подтверждения
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+      responses:
+        '200':
+          description: Готово, окно возвращает покупателя в магазин
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          description: Подтверждение не требуется
+          content:
+            text/html:
+              schema:
+                type: string
+        '422':
+          description: Код неверный, можно попробовать ещё
           content:
             text/html:
               schema:
@@ -266,6 +512,160 @@ paths:
                   code: validation_error
                   message: Запрос не прошёл проверку
                   details: {}
+  /control/sessions/{id}/complete:
+    post:
+      operationId: completeSession
+      summary: Ответить за банк по сессии в статусе PROCESSING
+      security:
+        - controlToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - result
+              properties:
+                result:
+                  type: string
+                  enum:
+                    - succeeded
+                    - card_declined
+      responses:
+        '200':
+          description: Сессия завершена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '404':
+          description: Сессия не найдена
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: session_not_found
+                  message: Сессия не найдена
+                  details: {}
+        '409':
+          description: Сессия не ждёт банк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: not_processing
+                  message: Сессия не ждёт банк
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /control/refunds/{id}/complete:
+    post:
+      operationId: completeRefund
+      summary: Ответить за банк по возврату в статусе PENDING
+      security:
+        - controlToken: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - result
+              properties:
+                result:
+                  type: string
+                  enum:
+                    - succeeded
+                    - failed
+      responses:
+        '200':
+          description: Возврат завершён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '401':
+          description: Неверный ключ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Неверный ключ
+                  details: {}
+        '404':
+          description: Возврат не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: refund_not_found
+                  message: Возврат не найден
+                  details: {}
+        '409':
+          description: Возврат не ждёт банк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: not_processing
+                  message: Возврат не ждёт банк
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
   /healthz:
     get:
       operationId: healthz
@@ -299,6 +699,7 @@ components:
         payment_id:
           type: string
           format: uuid
+          description: Номер попытки оплаты в магазине
         user_id:
           type: string
           format: uuid
@@ -324,6 +725,7 @@ components:
         - status
         - checkout_url
         - reason
+        - captured_amount
       properties:
         id:
           type: string
@@ -332,13 +734,16 @@ components:
         payment_id:
           type: string
           format: uuid
+          description: Номер попытки оплаты в магазине
         status:
           type: string
           enum:
             - OPEN
+            - PROCESSING
             - SUCCEEDED
             - FAILED
             - EXPIRED
+          description: 'PROCESSING: банк ещё не ответил, закрыть такую сессию нельзя'
         checkout_url:
           type: string
           format: uri
@@ -349,15 +754,21 @@ components:
           enum:
             - card_declined
             - insufficient_funds
+            - authentication_failed
             - null
+        captured_amount:
+          type:
+            - integer
+            - 'null'
+          description: Списанная сумма в копейках, только в SUCCEEDED
     Scenario:
       type: object
       required: []
       properties:
         create_session:
           type: string
-          description: timeout создаёт сессию, но на первый запрос не отвечает вовремя, повтор с тем же ключом проходит.
-            http_500 отвечает ошибкой и сессию не создаёт, пока сценарий не сменят
+          description: timeout создаёт сессию, но на первый запрос не отвечает вовремя, повтор с тем же
+            ключом проходит. http_500 отвечает ошибкой и сессию не создаёт, пока сценарий не сменят
           enum:
             - ok
             - timeout
@@ -365,13 +776,49 @@ components:
           default: ok
         webhook:
           type: string
-          description: duplicate отправляет вебхук дважды, delayed позже обычного, missing не отправляет
+          description: duplicate отправляет вебхук дважды, delayed позже обычного, missing не отправляет,
+            out_of_order присылает session.processing после итога
           enum:
             - normal
             - duplicate
             - delayed
             - missing
+            - out_of_order
           default: normal
+        payment:
+          type: string
+          description: stuck оставляет оплату в PROCESSING, пока её не завершит /control/sessions/{id}/complete.
+            late_success сначала сообщает об отказе карты, а через 5 секунд об успехе. wrong_amount списывает
+            на рубль меньше
+          enum:
+            - normal
+            - stuck
+            - late_success
+            - wrong_amount
+          default: normal
+        refund:
+          type: string
+          description: timeout выполняет возврат, но на первый запрос не отвечает вовремя. http_500 отвечает
+            ошибкой и возврат не создаёт. pending ждёт /control/refunds/{id}/complete. failed отклоняет
+            возврат
+          enum:
+            - ok
+            - timeout
+            - http_500
+            - pending
+            - failed
+          default: ok
+        registry:
+          type: string
+          description: 'Портит реестр: пропускает операции пользователя, меняет их сумму или статус, добавляет
+            незнакомую операцию'
+          enum:
+            - ok
+            - missing
+            - wrong_amount
+            - wrong_status
+            - extra
+          default: ok
     Error:
       type: object
       required:
@@ -390,6 +837,85 @@ components:
               type: string
             details:
               type: object
+    CreateRefund:
+      type: object
+      required:
+        - session_id
+        - amount
+      properties:
+        session_id:
+          type: string
+        amount:
+          type: integer
+          minimum: 1
+          description: Сумма в копейках
+    Refund:
+      type: object
+      required:
+        - id
+        - session_id
+        - amount
+        - status
+      properties:
+        id:
+          type: string
+        session_id:
+          type: string
+        amount:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum:
+            - PENDING
+            - SUCCEEDED
+            - FAILED
+    Registry:
+      type: object
+      required:
+        - started_at
+        - items
+      properties:
+        started_at:
+          type: string
+          format: date-time
+          description: Шлюз хранит всё в памяти. Операций до этого времени в реестре нет
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RegistryItem'
+    RegistryItem:
+      type: object
+      required:
+        - operation
+        - operation_id
+        - status
+        - amount
+        - finished_at
+      properties:
+        operation:
+          type: string
+          enum:
+            - payment
+            - refund
+        operation_id:
+          type: string
+          format: uuid
+          description: Номер попытки или возврата в магазине
+        status:
+          type: string
+          enum:
+            - PROCESSING
+            - SUCCEEDED
+            - FAILED
+        amount:
+          type: integer
+          minimum: 0
+          description: Списанная или возвращённая сумма. У неуспешной операции запрошенная
+        finished_at:
+          type: string
+          format: date-time
+          description: Время итога, а у PROCESSING время отправки в банк
   securitySchemes:
     apiKey:
       type: http

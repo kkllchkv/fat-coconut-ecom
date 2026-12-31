@@ -24,6 +24,7 @@ type Config struct {
 	PaymentTTL        time.Duration // сколько времени есть на оплату
 	RetryInterval     time.Duration // пауза перед повтором, если шлюз не ответил
 	ReconcileInterval time.Duration // как часто сверять статус открытых сессий
+	StuckAfter        time.Duration // через сколько зависшую операцию показывать администратору
 	OutboxInterval    time.Duration
 }
 
@@ -64,6 +65,7 @@ func Load() (Config, error) {
 		{"PAYMENT_TTL", "15m", &cfg.PaymentTTL},
 		{"RETRY_INTERVAL", "2s", &cfg.RetryInterval},
 		{"RECONCILE_INTERVAL", "30s", &cfg.ReconcileInterval},
+		{"STUCK_AFTER", "5m", &cfg.StuckAfter},
 		{"OUTBOX_INTERVAL", "500ms", &cfg.OutboxInterval},
 	} {
 		value, err := time.ParseDuration(optional(d.name, d.fallback))

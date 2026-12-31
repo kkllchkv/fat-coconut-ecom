@@ -33,16 +33,23 @@ func NewManager(privateKeyFile string, ttl time.Duration) (*Manager, error) {
 	return &Manager{key: key, ttl: ttl}, nil
 }
 
-// Issue выпускает access-токен. Поле sub содержит id пользователя.
-func (m *Manager) Issue(userID string) (string, time.Duration, error) {
+type claims struct {
+	jwt.RegisteredClaims
+	Role string `json:"role"`
+}
+
+// Issue выпускает access-токен. Поле sub содержит id пользователя, поле role его роль.
+func (m *Manager) Issue(userID, role string) (string, time.Duration, error) {
 	now := time.Now()
-	claims := jwt.RegisteredClaims{
-		Issuer:    issuer,
-		Subject:   userID,
-		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(m.ttl)),
-	}
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(m.key)
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, claims{
+		Role: role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    issuer,
+			Subject:   userID,
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(m.ttl)),
+		},
+	}).SignedString(m.key)
 	return signed, m.ttl, err
 }
 

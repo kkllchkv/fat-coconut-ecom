@@ -89,16 +89,21 @@ func serve(ctx context.Context) error {
 
 	client := gateway.NewClient(cfg.GatewayURL, cfg.GatewayAPIKey, cfg.WebhookURL, cfg.GatewayTimeout)
 	svc := service.New(repository.New(db), client, service.Config{
-		ReturnURL: cfg.ReturnURL, PaymentTTL: cfg.PaymentTTL, RetryInterval: cfg.RetryInterval,
-		ReconcileInterval: cfg.ReconcileInterval, GatewayTimeout: cfg.GatewayTimeout,
+		ReturnURL: cfg.ReturnURL, PaymentTTL: cfg.PaymentTTL, GatewayTimeout: cfg.GatewayTimeout,
+		Timing: service.Timing{
+			RetryInterval: cfg.RetryInterval, ReconcileInterval: cfg.ReconcileInterval, StuckAfter: cfg.StuckAfter,
+		},
 	})
 	ready := func(ctx context.Context) error { return errors.Join(db.Ping(ctx), kafka.Ping(ctx)) }
 	h := handler.New(svc, tokens, cfg.WebhookSecret, ready)
 
 	// Рядом с HTTP работают три фоновых процесса: отправка событий, чтение заказов
-	// и ведение платежей (открыть сессию, сверить статус, закрыть по времени).
+	// и ведение платежей и возвратов.
 	outbox := events.NewOutbox(db, kafka, cfg.OutboxInterval)
 	consumer := events.NewConsumer(kafka, func(ctx context.Context, o events.Order) (bool, error) {
+		if o.Type == events.OrderCancelled {
+			return svc.CancelOrder(ctx, o.EventID, o.OrderID)
+		}
 		return svc.CreatePayment(ctx, service.NewPayment{
 			EventID: o.EventID, OrderID: o.OrderID, UserID: o.UserID, Amount: *o.Amount, Currency: o.Currency,
 		})

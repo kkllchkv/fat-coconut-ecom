@@ -2,6 +2,7 @@
 //
 //	auth          запустить HTTP-сервер
 //	auth migrate  применить миграции и завершиться
+//	auth make-admin buyer@example.com  дать пользователю роль администратора
 package main
 
 import (
@@ -40,16 +41,32 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) > 0 {
-		if args[0] != "migrate" {
-			return fmt.Errorf("неизвестная команда %q", args[0])
-		}
 		databaseURL, err := config.DatabaseURL()
 		if err != nil {
 			return err
 		}
-		return migrations.Up(ctx, databaseURL)
+		switch {
+		case args[0] == "migrate":
+			return migrations.Up(ctx, databaseURL)
+		case args[0] == "make-admin" && len(args) == 2:
+			return makeAdmin(ctx, databaseURL, args[1])
+		}
+		return fmt.Errorf("неизвестная команда %q", args)
 	}
 	return serve(ctx)
+}
+
+func makeAdmin(ctx context.Context, databaseURL, email string) error {
+	db, err := pgxpool.New(ctx, databaseURL)
+	if err != nil {
+		return fmt.Errorf("подключение к базе: %w", err)
+	}
+	defer db.Close()
+	if err := service.New(repository.New(db), nil, 0).MakeAdmin(ctx, email); err != nil {
+		return fmt.Errorf("%s: %w", email, err)
+	}
+	slog.Info("роль администратора выдана", "email", email)
+	return nil
 }
 
 func serve(ctx context.Context) error {

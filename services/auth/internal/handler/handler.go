@@ -49,6 +49,7 @@ type credentials struct {
 type userResponse struct {
 	ID        string    `json:"id"`
 	Email     string    `json:"email"`
+	Role      string    `json:"role"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
@@ -164,7 +165,7 @@ func (h *Handler) setRefreshCookie(w http.ResponseWriter, value string, maxAge i
 }
 
 func toUserResponse(u service.User) userResponse {
-	return userResponse{ID: u.ID, Email: u.Email, CreatedAt: u.CreatedAt.UTC()}
+	return userResponse{ID: u.ID, Email: u.Email, Role: u.Role, CreatedAt: u.CreatedAt.UTC()}
 }
 
 // writeServiceError сопоставляет ошибку из service с кодом ответа из контракта.

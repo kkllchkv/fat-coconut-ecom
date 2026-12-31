@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { errorText, getOrders, type Order } from '../api'
-import { date, money, shortId } from '../format'
+import { getOrders, type Order } from '../api'
+import { shortId, useI18n } from '../i18n'
 import { StatusLabel } from '../StatusLabel'
 
 export function OrdersPage() {
+  const { t, money, date, errorText } = useI18n()
   const [orders, setOrders] = useState<Order[]>([])
   const [total, setTotal] = useState<number | null>(null)
   const [error, setError] = useState('')
@@ -26,7 +27,7 @@ export function OrdersPage() {
     } finally {
       setBusy(false)
     }
-  }, [])
+  }, [errorText])
 
   useEffect(() => {
     void load(0)
@@ -35,15 +36,15 @@ export function OrdersPage() {
   if (total === 0) {
     return (
       <section className="empty" data-testid="orders-empty">
-        <h1>Заказов пока нет</h1>
-        <Link to="/" className="button">Открыть каталог</Link>
+        <h1>{t.orders.empty}</h1>
+        <Link to="/" className="button">{t.common.openCatalog}</Link>
       </section>
     )
   }
   return (
     <section className="medium">
-      <h1>Заказы</h1>
-      {total === null && !error && <p className="muted" role="status">Загружаем заказы…</p>}
+      <h1>{t.orders.title}</h1>
+      {total === null && !error && <p className="muted" role="status">{t.orders.loading}</p>}
       <ul className="orders" data-testid="orders">
         {orders.map((o) => (
           <li key={o.id}>
@@ -57,11 +58,11 @@ export function OrdersPage() {
       </ul>
       {error && (
         <div className="error" role="alert" data-testid="orders-error">
-          {error} <button type="button" className="link" onClick={() => load(orders.length)}>Повторить</button>
+          {error} <button type="button" className="link" onClick={() => load(orders.length)}>{t.common.retry}</button>
         </div>
       )}
       {total !== null && orders.length < total && !error && (
-        <button type="button" className="secondary" disabled={busy} onClick={() => load(orders.length)} data-testid="orders-more">Показать ещё</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => load(orders.length)} data-testid="orders-more">{t.orders.more}</button>
       )}
     </section>
   )

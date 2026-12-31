@@ -15,8 +15,10 @@ const (
 	PaymentsTopic  = "payments.events"
 
 	OrderCreated     = "order.created"
+	OrderCancelled   = "order.cancelled"
 	PaymentSucceeded = "payment.succeeded"
 	PaymentFailed    = "payment.failed"
+	PaymentRefunded  = "payment.refunded"
 )
 
 // Envelope это общая обёртка всех событий.
@@ -41,8 +43,21 @@ type PaymentFailedData struct {
 	Reason    string `json:"reason"`
 }
 
-// Order содержит поля order.created, которые нужны для платежа. Остальные пропускаются.
+type PaymentRefundedData struct {
+	OrderID       string `json:"order_id"`
+	PaymentID     string `json:"payment_id"`
+	RefundID      string `json:"refund_id"`
+	Kind          string `json:"kind"`
+	Amount        int64  `json:"amount"`
+	RefundedTotal int64  `json:"refunded_total"`
+	FullyRefunded bool   `json:"fully_refunded"`
+	Currency      string `json:"currency"`
+}
+
+// Order содержит поля событий о заказе, которые нужны для платежа. Остальные пропускаются.
+// У order.cancelled нет суммы и валюты.
 type Order struct {
+	Type     string `json:"-"`
 	EventID  string `json:"-"`
 	OrderID  string `json:"order_id"`
 	UserID   string `json:"user_id"`
@@ -66,7 +81,7 @@ func ParseOrder(value []byte) (Order, error) {
 	if e.EventType == "" {
 		return Order{}, errors.New("нет event_type")
 	}
-	if e.EventType != OrderCreated {
+	if e.EventType != OrderCreated && e.EventType != OrderCancelled {
 		return Order{}, ErrUnknownType
 	}
 	if e.Version != 1 {
@@ -79,9 +94,9 @@ func ParseOrder(value []byte) (Order, error) {
 	if !IsUUID(e.EventID) || !IsUUID(order.OrderID) || !IsUUID(order.UserID) {
 		return Order{}, errors.New("event_id, order_id и user_id должны быть UUID")
 	}
-	if order.Amount == nil || *order.Amount < 0 || order.Currency != "RUB" {
+	if e.EventType == OrderCreated && (order.Amount == nil || *order.Amount < 0 || order.Currency != "RUB") {
 		return Order{}, errors.New("неверные amount или currency")
 	}
-	order.EventID = e.EventID
+	order.EventID, order.Type = e.EventID, e.EventType
 	return order, nil
 }

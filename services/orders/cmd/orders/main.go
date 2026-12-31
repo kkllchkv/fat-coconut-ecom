@@ -93,6 +93,11 @@ func serve(ctx context.Context) error {
 	// Рядом с HTTP работают два фоновых процесса: отправка событий и чтение итогов оплаты.
 	outbox := events.NewOutbox(db, kafka, cfg.OutboxInterval)
 	consumer := events.NewConsumer(kafka, func(ctx context.Context, p events.Payment) (bool, error) {
+		if p.Type == events.PaymentRefunded {
+			return svc.ApplyRefund(ctx, service.RefundResult{
+				EventID: p.EventID, OrderID: p.OrderID, Total: p.RefundedTotal, Full: p.FullyRefunded,
+			})
+		}
 		return svc.ApplyPayment(ctx, service.PaymentResult{
 			EventID: p.EventID, OrderID: p.OrderID, Paid: p.Type == events.PaymentSucceeded,
 		})

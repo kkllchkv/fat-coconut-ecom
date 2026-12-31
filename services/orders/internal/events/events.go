@@ -15,8 +15,10 @@ const (
 	PaymentsDLQTopic = "payments.events.dlq"
 
 	OrderCreated     = "order.created"
+	OrderCancelled   = "order.cancelled"
 	PaymentSucceeded = "payment.succeeded"
 	PaymentFailed    = "payment.failed"
+	PaymentRefunded  = "payment.refunded"
 )
 
 // Envelope это общая обёртка всех событий.
@@ -42,11 +44,19 @@ type OrderItem struct {
 	Price     int64 `json:"price"`
 }
 
+type OrderCancelledData struct {
+	OrderID string `json:"order_id"`
+	UserID  string `json:"user_id"`
+}
+
 // Payment содержит поля, которые нужны orders. Остальные поля события пропускаются.
 type Payment struct {
 	EventID string
 	Type    string
 	OrderID string
+	// Только у payment.refunded.
+	RefundedTotal int64
+	FullyRefunded bool
 }
 
 // ErrUnknownType значит, что событие нас не касается. Это не ошибка данных.
@@ -65,14 +75,16 @@ func ParsePayment(value []byte) (Payment, error) {
 	if e.EventType == "" {
 		return Payment{}, errors.New("нет event_type")
 	}
-	if e.EventType != PaymentSucceeded && e.EventType != PaymentFailed {
+	if e.EventType != PaymentSucceeded && e.EventType != PaymentFailed && e.EventType != PaymentRefunded {
 		return Payment{}, ErrUnknownType
 	}
 	if e.Version != 1 {
 		return Payment{}, fmt.Errorf("неподдерживаемая версия %d", e.Version)
 	}
 	var data struct {
-		OrderID string `json:"order_id"`
+		OrderID       string `json:"order_id"`
+		RefundedTotal *int64 `json:"refunded_total"`
+		FullyRefunded bool   `json:"fully_refunded"`
 	}
 	if err := json.Unmarshal(e.Data, &data); err != nil {
 		return Payment{}, fmt.Errorf("поле data: %w", err)
@@ -80,5 +92,12 @@ func ParsePayment(value []byte) (Payment, error) {
 	if !IsUUID(e.EventID) || !IsUUID(data.OrderID) {
 		return Payment{}, errors.New("event_id и order_id должны быть UUID")
 	}
-	return Payment{EventID: e.EventID, Type: e.EventType, OrderID: data.OrderID}, nil
+	payment := Payment{EventID: e.EventID, Type: e.EventType, OrderID: data.OrderID, FullyRefunded: data.FullyRefunded}
+	if e.EventType == PaymentRefunded {
+		if data.RefundedTotal == nil || *data.RefundedTotal < 0 {
+			return Payment{}, errors.New("неверное refunded_total")
+		}
+		payment.RefundedTotal = *data.RefundedTotal
+	}
+	return payment, nil
 }

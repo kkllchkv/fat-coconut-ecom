@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { ApiError, createOrder, errorText } from '../api'
+import { ApiError, createOrder } from '../api'
 import { clearCart, orderKey, setQuantity, useCart } from '../cart'
-import { money } from '../format'
+import { useI18n } from '../i18n'
 import { Quantity } from '../Quantity'
 import { useSession } from '../session'
 import { useProducts } from '../useProducts'
 
 export function CartPage() {
+  const { t, money, errorText } = useI18n()
   const { products, error: loadError, reload } = useProducts()
   const { user, loading } = useSession()
   const navigate = useNavigate()
@@ -18,19 +19,19 @@ export function CartPage() {
   if (Object.keys(cart).length === 0 && !busy) {
     return (
       <section className="empty" data-testid="cart-empty">
-        <h1>В корзине пусто</h1>
-        <Link to="/" className="button">Выбрать напиток</Link>
+        <h1>{t.cart.empty}</h1>
+        <Link to="/" className="button">{t.cart.choose}</Link>
       </section>
     )
   }
   if (loadError) {
     return (
       <div className="error" role="alert" data-testid="cart-load-error">
-        {loadError} <button type="button" className="link" onClick={reload}>Повторить</button>
+        {loadError} <button type="button" className="link" onClick={reload}>{t.common.retry}</button>
       </div>
     )
   }
-  if (!products) return <p className="muted" role="status">Загружаем корзину…</p>
+  if (!products) return <p className="muted" role="status">{t.cart.loading}</p>
 
   const lines = products.filter((p) => cart[p.id]).map((product) => ({ product, quantity: cart[product.id]! }))
   const total = lines.reduce((sum, l) => sum + l.product.price * l.quantity, 0)
@@ -50,8 +51,8 @@ export function CartPage() {
       clearCart()
     } catch (e) {
       if (e instanceof ApiError && e.code === 'out_of_stock') {
-        const name = lines.find((l) => l.product.id === e.details.product_id)?.product.name ?? 'Товар'
-        setError(`${name}: осталось ${e.details.available}. Уменьшите количество.`)
+        const name = lines.find((l) => l.product.id === e.details.product_id)?.product.name ?? t.cart.product
+        setError(t.cart.shortage(name, Number(e.details.available)))
         await reload()
       } else {
         setError(errorText(e))
@@ -62,7 +63,7 @@ export function CartPage() {
 
   return (
     <section className="medium">
-      <h1>Корзина</h1>
+      <h1>{t.cart.title}</h1>
       <ul className="lines">
         {lines.map(({ product, quantity }) => (
           <li key={product.id} data-testid="cart-line" data-product-id={product.id}>
@@ -71,20 +72,20 @@ export function CartPage() {
               <strong>{product.name}</strong>
               {quantity > product.available && (
                 <p className="error" data-testid="line-shortage">
-                  {product.available === 0 ? 'Закончился' : `Осталось ${product.available}`}
+                  {product.available === 0 ? t.cart.soldOut : t.cart.left(product.available)}
                 </p>
               )}
             </div>
             <Quantity product={product} value={quantity} />
             <span className="line-sum" data-testid="line-sum">{money(product.price * quantity)}</span>
-            <button type="button" className="link" onClick={() => setQuantity(product.id, 0)} aria-label={`Удалить: ${product.name}`} data-testid="remove">Удалить</button>
+            <button type="button" className="link" onClick={() => setQuantity(product.id, 0)} aria-label={t.cart.removeNamed(product.name)} data-testid="remove">{t.cart.remove}</button>
           </li>
         ))}
       </ul>
-      <p className="total">Итого <strong data-testid="cart-total">{money(total)}</strong></p>
+      <p className="total">{t.common.total} <strong data-testid="cart-total">{money(total)}</strong></p>
       {error && <p className="error" role="alert" data-testid="cart-error">{error}</p>}
       <button type="button" onClick={checkout} disabled={busy || loading || short || lines.length === 0} data-testid="checkout">
-        {busy ? 'Оформляем…' : user ? 'Оформить заказ' : 'Войти и оформить'}
+        {busy ? t.cart.busy : user ? t.cart.checkout : t.cart.checkoutLogin}
       </button>
     </section>
   )

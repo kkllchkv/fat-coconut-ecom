@@ -13,12 +13,13 @@ import (
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/token"
 )
 
 const maxBodyBytes = 1 << 20 // 1 МБ
 
 type TokenVerifier interface {
-	Verify(token string) (userID string, err error)
+	Verify(raw string) (token.User, error)
 }
 
 type Handler struct {
@@ -39,6 +40,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /api/orders", h.withUser(h.createOrder))
 	mux.HandleFunc("GET /api/orders", h.withUser(h.listOrders))
 	mux.HandleFunc("GET /api/orders/{id}", h.withUser(h.getOrder))
+	mux.HandleFunc("POST /api/orders/{id}/cancel", h.withUser(h.cancelOrder))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET /readyz", h.readyz)
 	return logRequests(mux)
@@ -60,6 +62,7 @@ type orderResponse struct {
 	Status    service.Status      `json:"status"`
 	Items     []orderItemResponse `json:"items"`
 	Amount    int64               `json:"amount"`
+	Refunded  int64               `json:"refunded_amount"`
 	Currency  string              `json:"currency"`
 	CreatedAt time.Time           `json:"created_at"`
 	UpdatedAt time.Time           `json:"updated_at"`
@@ -164,6 +167,20 @@ func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request, userID string
 	writeJSON(w, http.StatusOK, toOrderResponse(order))
 }
 
+func (h *Handler) cancelOrder(w http.ResponseWriter, r *http.Request, userID string) {
+	id := r.PathValue("id")
+	if !events.IsUUID(id) {
+		writeServiceError(w, r, service.ErrOrderNotFound)
+		return
+	}
+	order, err := h.svc.CancelOrder(r.Context(), userID, id)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toOrderResponse(order))
+}
+
 func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
@@ -178,13 +195,13 @@ func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
 // withUser пускает дальше только с действующим токеном и передаёт id пользователя.
 func (h *Handler) withUser(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
-		userID, err := h.tokens.Verify(token)
+		scheme, raw, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		user, err := h.tokens.Verify(raw)
 		if !strings.EqualFold(scheme, "Bearer") || err != nil {
 			writeError(w, http.StatusUnauthorized, "unauthorized", "Нет токена, он неверный или истёк", nil)
 			return
 		}
-		next(w, r, userID)
+		next(w, r, user.ID)
 	}
 }
 
@@ -212,7 +229,7 @@ func toProductResponse(p service.Product) productResponse { return productRespon
 
 func toOrderResponse(o service.Order) orderResponse {
 	return orderResponse{
-		ID: o.ID, Status: o.Status, Amount: o.Amount, Currency: o.Currency,
+		ID: o.ID, Status: o.Status, Amount: o.Amount, Refunded: o.Refunded, Currency: o.Currency,
 		CreatedAt: o.CreatedAt.UTC(), UpdatedAt: o.UpdatedAt.UTC(),
 		Items: convert(o.Items, func(i service.OrderItem) orderItemResponse { return orderItemResponse(i) }),
 	}
@@ -242,6 +259,8 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "Этот Idempotency-Key уже использован с другим заказом", nil)
 	case errors.Is(err, service.ErrProductNotFound):
 		writeError(w, http.StatusNotFound, "product_not_found", "Товар не найден", nil)
+	case errors.Is(err, service.ErrNotCancellable):
+		writeError(w, http.StatusConflict, "order_not_cancellable", "Заказ уже оплачен или закрыт", nil)
 	case errors.Is(err, service.ErrOrderNotFound):
 		writeError(w, http.StatusNotFound, "order_not_found", "Заказа нет или он чужой", nil)
 	default:

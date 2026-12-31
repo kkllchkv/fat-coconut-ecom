@@ -15,7 +15,8 @@ func TestParseOrder(t *testing.T) {
 		ok, unknown    bool
 	}{
 		{"верное", "", "", true, false},
-		{"чужой тип", "order.created", "order.cancelled", false, true},
+		{"отмена", "order.created", "order.cancelled", true, false},
+		{"чужой тип", "order.created", "order.shipped", false, true},
 		{"не JSON", "{", "", false, false},
 		{"новая версия", `"version":1`, `"version":2`, false, false},
 		{"нет суммы", `"amount":100,`, "", false, false},

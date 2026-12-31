@@ -2,7 +2,8 @@ openapi: 3.1.0
 info:
   title: 'FatCoconut: payments'
   version: 1.0.0
-  description: Платежи по заказам. Платёж создаётся событием order.created, а не через API.
+  description: Платежи по заказам. Платёж создаётся событием order.created, а не через API. У платежа
+    одна или несколько попыток, открытая попытка всегда одна.
 servers:
   - url: http://localhost:8080
 security:
@@ -59,6 +60,507 @@ paths:
                 error:
                   code: validation_error
                   message: Запрос не прошёл проверку
+                  details: {}
+  /api/payments/{id}/retry:
+    post:
+      operationId: retryPayment
+      summary: Открыть новую попытку после отказа карты
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Попытка уже открыта, например из-за двойного нажатия
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '201':
+          description: Новая попытка создана
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '404':
+          description: Платёж не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: payment_not_found
+                  message: Платёж не найден
+                  details: {}
+        '409':
+          description: Платёж уже завершён или срок оплаты вышел
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: payment_not_retryable
+                  message: Платёж уже завершён или срок оплаты вышел
+                  details: {}
+  /api/admin/payments/stuck:
+    get:
+      operationId: listStuck
+      summary: Зависшие платежи и возвраты, старые первыми
+      description: Система не закрывает их наугад. Когда шлюз ответит, запись исчезнет сама
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StuckList'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+  /api/admin/payments:
+    get:
+      operationId: adminGetPaymentByOrder
+      summary: Платёж с попытками и проводками
+      parameters:
+        - name: order_id
+          in: query
+          description: Идентификатор заказа
+          schema:
+            type: string
+            format: uuid
+          required: true
+      responses:
+        '200':
+          description: Платёж
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPayment'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '404':
+          description: Платёж не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: payment_not_found
+                  message: Платёж не найден
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/admin/payments/{id}/refunds:
+    post:
+      operationId: createRefund
+      summary: Вернуть деньги полностью или частично
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Новый UUID на каждый возврат. При повторе запроса ключ тот же
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - amount
+              properties:
+                amount:
+                  type: integer
+                  minimum: 1
+                  description: Сумма в копейках
+      responses:
+        '201':
+          description: Возврат принят, итог появится позже
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '200':
+          description: 'Повтор того же запроса: прежний возврат'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '404':
+          description: Платёж не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: payment_not_found
+                  message: Платёж не найден
+                  details: {}
+        '409':
+          description: 'refund_exceeds_paid: сумма больше остатка, он указан в details.refundable. payment_not_refundable:
+            платёж не оплачен'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: refund_exceeds_paid
+                  message: Возврат больше остатка
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку (validation_error) или ключ повторён с другой суммой
+            (idempotency_key_reused)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/admin/payments/{id}/recheck:
+    post:
+      operationId: recheckPayment
+      summary: Спросить шлюз прямо сейчас, а неудачный автоматический возврат отправить заново
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '202':
+          description: Проверка запланирована
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '404':
+          description: Платёж не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: payment_not_found
+                  message: Платёж не найден
+                  details: {}
+  /api/admin/payments/{id}/resolve:
+    post:
+      operationId: resolvePayment
+      summary: Решить, что делать с неверной суммой
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - action
+              properties:
+                action:
+                  type: string
+                  enum:
+                    - accept
+                    - refund
+                  description: accept принимает списанную сумму как оплату заказа. refund возвращает её,
+                    заказ закрывается
+      responses:
+        '200':
+          description: Решение принято
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminPayment'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '404':
+          description: Платёж не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: payment_not_found
+                  message: Платёж не найден
+                  details: {}
+        '409':
+          description: Платёж не ждёт решения
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: nothing_to_resolve
+                  message: Платёж не ждёт решения
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/admin/reconciliations:
+    post:
+      operationId: createReconciliation
+      summary: Сверить базу с реестром шлюза
+      description: 'Сравниваются операции, завершённые с from до to. По умолчанию это последние сутки
+        без последней минуты: в свежих операциях база и шлюз ещё могут расходиться'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: []
+              properties:
+                from:
+                  type: string
+                  format: date-time
+                to:
+                  type: string
+                  format: date-time
+      responses:
+        '201':
+          description: Отчёт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Reconciliation'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+        '502':
+          description: Шлюз не ответил
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: gateway_unavailable
+                  message: Шлюз не ответил
+                  details: {}
+    get:
+      operationId: listReconciliations
+      summary: Последние 20 отчётов
+      responses:
+        '200':
+          description: Список
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Reconciliation'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: Нужна роль администратора
                   details: {}
   /webhooks/gateway:
     post:
@@ -129,8 +631,14 @@ components:
       enum:
         - CREATED
         - PENDING
+        - PROCESSING
+        - DECLINED
         - SUCCEEDED
         - FAILED
+        - CANCELLED
+      description: CREATED попытка готовится. PENDING ждём покупателя, есть checkout_url. PROCESSING банк
+        ещё не ответил. DECLINED отказ, можно попробовать снова до expires_at. SUCCEEDED, FAILED и CANCELLED
+        конечные
     Payment:
       type: object
       required:
@@ -138,9 +646,14 @@ components:
         - order_id
         - status
         - amount
+        - refunded_amount
         - currency
         - checkout_url
         - failure_reason
+        - attempt
+        - needs_review
+        - refunds
+        - expires_at
         - created_at
         - updated_at
       properties:
@@ -156,6 +669,11 @@ components:
           type: integer
           minimum: 0
           description: Сумма в копейках
+        refunded_amount:
+          type: integer
+          minimum: 0
+          description: Сумма успешных возвратов этого платежа, в копейках. Возврат лишней оплаты сюда
+            не входит
         currency:
           type: string
           enum:
@@ -164,7 +682,7 @@ components:
           type:
             - string
             - 'null'
-          description: Появляется в статусе PENDING
+          description: Есть только в статусе PENDING
         failure_reason:
           type:
             - string
@@ -172,9 +690,27 @@ components:
           enum:
             - card_declined
             - insufficient_funds
+            - authentication_failed
             - expired
             - gateway_unavailable
+            - amount_mismatch
             - null
+          description: В статусе DECLINED причина последнего отказа, в FAILED причина закрытия
+        attempt:
+          type: integer
+          minimum: 1
+          description: Номер последней попытки
+        needs_review:
+          type: boolean
+          description: Платёж завис, его разбирает администратор
+        refunds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Refund'
+        expires_at:
+          type: string
+          format: date-time
+          description: До этого времени можно платить
         created_at:
           type: string
           format: date-time
@@ -188,6 +724,7 @@ components:
         - type
         - session_id
         - payment_id
+        - captured_amount
         - reason
         - created_at
       properties:
@@ -199,6 +736,7 @@ components:
         type:
           type: string
           enum:
+            - session.processing
             - session.succeeded
             - session.failed
         session_id:
@@ -208,6 +746,7 @@ components:
         payment_id:
           type: string
           format: uuid
+          description: Номер попытки
         reason:
           type:
             - string
@@ -215,10 +754,16 @@ components:
           enum:
             - card_declined
             - insufficient_funds
+            - authentication_failed
             - null
         created_at:
           type: string
           format: date-time
+        captured_amount:
+          type:
+            - integer
+            - 'null'
+          description: Списанная сумма в копейках, только у session.succeeded
     Error:
       type: object
       required:
@@ -237,9 +782,283 @@ components:
               type: string
             details:
               type: object
+    Refund:
+      type: object
+      required:
+        - id
+        - amount
+        - kind
+        - status
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        amount:
+          type: integer
+          minimum: 1
+          description: Сумма в копейках
+        kind:
+          type: string
+          enum:
+            - requested
+            - order_cancelled
+            - extra_payment
+            - amount_mismatch
+          description: requested оформил администратор, остальные появляются автоматически или при разборе
+        status:
+          type: string
+          enum:
+            - PENDING
+            - SUCCEEDED
+            - FAILED
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Attempt:
+      type: object
+      required:
+        - id
+        - number
+        - status
+        - session_id
+        - captured_amount
+        - failure_reason
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: В шлюзе это payment_id
+        number:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum:
+            - CREATED
+            - PENDING
+            - PROCESSING
+            - REVIEW
+            - SUCCEEDED
+            - FAILED
+            - EXPIRED
+          description: 'REVIEW: шлюз списал не ту сумму'
+        session_id:
+          type:
+            - string
+            - 'null'
+        captured_amount:
+          type:
+            - integer
+            - 'null'
+          description: Сколько шлюз списал на самом деле
+        failure_reason:
+          type:
+            - string
+            - 'null'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    LedgerEntry:
+      type: object
+      required:
+        - operation_id
+        - kind
+        - account
+        - amount
+        - created_at
+      properties:
+        operation_id:
+          type: string
+          format: uuid
+          description: Сумма проводок одной операции равна нулю
+        kind:
+          type: string
+          enum:
+            - capture
+            - refund
+            - accept
+        account:
+          type: string
+          enum:
+            - gateway
+            - sales
+            - suspense
+          description: 'suspense: деньги, которые не относятся к продаже: лишняя оплата или неверная сумма'
+        amount:
+          type: integer
+          description: В копейках. Плюс увеличивает счёт gateway, минус увеличивает sales и suspense
+        created_at:
+          type: string
+          format: date-time
+    AdminPayment:
+      allOf:
+        - $ref: '#/components/schemas/Payment'
+        - type: object
+          required:
+            - user_id
+            - review_reason
+            - review_since
+            - attempts
+            - ledger
+          properties:
+            user_id:
+              type: string
+              format: uuid
+            review_reason:
+              type:
+                - string
+                - 'null'
+            review_since:
+              type:
+                - string
+                - 'null'
+              format: date-time
+            attempts:
+              type: array
+              items:
+                $ref: '#/components/schemas/Attempt'
+            ledger:
+              type: array
+              items:
+                $ref: '#/components/schemas/LedgerEntry'
+    StuckItem:
+      type: object
+      required:
+        - payment_id
+        - order_id
+        - refund_id
+        - reason
+        - amount
+        - since
+      properties:
+        payment_id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+          format: uuid
+        refund_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Заполнен, если завис возврат
+        reason:
+          type: string
+          enum:
+            - processing_too_long
+            - gateway_silent
+            - amount_mismatch
+            - refund_too_long
+            - refund_failed
+        amount:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        since:
+          type: string
+          format: date-time
+    StuckList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StuckItem'
+    Discrepancy:
+      type: object
+      required:
+        - type
+        - operation
+        - operation_id
+        - payment_id
+        - shop_status
+        - gateway_status
+        - shop_amount
+        - gateway_amount
+      properties:
+        type:
+          type: string
+          enum:
+            - missing_in_shop
+            - missing_in_gateway
+            - amount_mismatch
+            - status_mismatch
+        operation:
+          type: string
+          enum:
+            - payment
+            - refund
+        operation_id:
+          type: string
+          format: uuid
+          description: Номер попытки или возврата
+        payment_id:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        shop_status:
+          type:
+            - string
+            - 'null'
+        gateway_status:
+          type:
+            - string
+            - 'null'
+        shop_amount:
+          type:
+            - integer
+            - 'null'
+        gateway_amount:
+          type:
+            - integer
+            - 'null'
+    Reconciliation:
+      type: object
+      required:
+        - id
+        - from
+        - to
+        - checked
+        - discrepancies
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        checked:
+          type: integer
+          minimum: 0
+          description: Сколько операций сравнили
+        discrepancies:
+          type: array
+          items:
+            $ref: '#/components/schemas/Discrepancy'
+        created_at:
+          type: string
+          format: date-time
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access-токен от auth. RS256, поле sub содержит user_id
+      description: Access-токен от auth. RS256, поле sub содержит user_id, поле role роль

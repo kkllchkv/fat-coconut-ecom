@@ -64,6 +64,34 @@ services:
 
     command: ["bash", "/scripts/create-topics.sh"]
 
+  redis:
+    image: redis:8-alpine
+    # Данные живут только в памяти: после перезапуска Redis пустой.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+    ports:
+      - "127.0.0.1:6379:6379"
+
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    # Ловит все письма магазина. Почтовый ящик: http://localhost:8025
+
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+    healthcheck:
+      test: [ "CMD", "/mailpit", "readyz" ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   auth-migrate:
     build: ./services/auth
     command: ["migrate"]
@@ -176,6 +204,7 @@ services:
       # Сроки можно сократить в .env, чтобы тесты не ждали минутами.
       PAYMENT_TTL: ${PAYMENT_TTL:-15m}
       RECONCILE_INTERVAL: ${RECONCILE_INTERVAL:-30s}
+      STUCK_AFTER: ${STUCK_AFTER:-5m}
 
     ports:
       - "127.0.0.1:8083:8083"

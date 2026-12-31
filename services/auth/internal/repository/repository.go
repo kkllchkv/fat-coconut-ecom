@@ -28,7 +28,7 @@ func (r *Repository) CreateUser(ctx context.Context, email, passwordHash string)
 	row := r.db.QueryRow(ctx, `
 		INSERT INTO users (email, password_hash)
 		VALUES ($1, $2)
-		RETURNING id::text, email, password_hash, created_at`, email, passwordHash)
+		RETURNING id::text, email, password_hash, role, created_at`, email, passwordHash)
 
 	user, err := scanUser(row)
 	var pgErr *pgconn.PgError
@@ -40,14 +40,22 @@ func (r *Repository) CreateUser(ctx context.Context, email, passwordHash string)
 
 func (r *Repository) UserByEmail(ctx context.Context, email string) (service.User, error) {
 	return scanUser(r.db.QueryRow(ctx, `
-		SELECT id::text, email, password_hash, created_at
+		SELECT id::text, email, password_hash, role, created_at
 		FROM users WHERE email = $1`, email))
 }
 
 func (r *Repository) UserByID(ctx context.Context, id string) (service.User, error) {
 	return scanUser(r.db.QueryRow(ctx, `
-		SELECT id::text, email, password_hash, created_at
+		SELECT id::text, email, password_hash, role, created_at
 		FROM users WHERE id = $1`, id))
+}
+
+func (r *Repository) SetRole(ctx context.Context, email, role string) error {
+	tag, err := r.db.Exec(ctx, `UPDATE users SET role = $2 WHERE email = $1`, email, role)
+	if err == nil && tag.RowsAffected() == 0 {
+		return service.ErrNotFound
+	}
+	return err
 }
 
 func (r *Repository) SaveRefreshToken(ctx context.Context, tokenHash []byte, userID string, expiresAt time.Time) error {
@@ -80,7 +88,7 @@ func (r *Repository) Ping(ctx context.Context) error {
 
 func scanUser(row pgx.Row) (service.User, error) {
 	var u service.User
-	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.CreatedAt)
+	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.CreatedAt)
 	return u, notFound(err)
 }
 

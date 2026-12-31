@@ -1,0 +1,10 @@
+{
+  "event_id": "c2a4f0de-8a0b-4a35-9d1e-0c3b5f6a7d20",
+  "event_type": "order.cancelled",
+  "version": 1,
+  "occurred_at": "2027-01-15T10:20:30Z",
+  "data": {
+    "order_id": "5f0c7a52-3b1e-4c8e-9f4d-2a6b8c0d1e2f",
+    "user_id": "7d9e1f3a-5b2c-4d6e-8f70-1a2b3c4d5e6f"
+  }
+}

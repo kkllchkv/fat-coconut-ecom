@@ -37,13 +37,17 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("WEBHOOK_DELAY: %w", err)
 	}
+	lateDelay, err := time.ParseDuration(optional("LATE_SUCCESS_DELAY", "5s"))
+	if err != nil {
+		return fmt.Errorf("LATE_SUCCESS_DELAY: %w", err)
+	}
 	timeoutDelay, err := time.ParseDuration(optional("TIMEOUT_DELAY", "10s"))
 	if err != nil {
 		return fmt.Errorf("TIMEOUT_DELAY: %w", err)
 	}
 
 	sender := gateway.NewSender(ctx, os.Getenv("GATEWAY_WEBHOOK_SECRET"), webhookDelay)
-	h := handler.New(gateway.New(sender.Send), handler.Config{
+	h := handler.New(gateway.New(lateDelay, sender.Send), handler.Config{
 		PublicURL:    strings.TrimRight(optional("PUBLIC_URL", "http://localhost:8090"), "/"),
 		APIKey:       os.Getenv("GATEWAY_API_KEY"),
 		ControlToken: os.Getenv("GATEWAY_CONTROL_TOKEN"),

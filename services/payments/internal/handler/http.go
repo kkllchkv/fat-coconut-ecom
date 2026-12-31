@@ -9,6 +9,15 @@ import (
 
 // Вспомогательные функции: JSON, ошибки и лог запросов.
 
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Тело запроса не похоже на нужный JSON", nil)
+		return false
+	}
+	return true
+}
+
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

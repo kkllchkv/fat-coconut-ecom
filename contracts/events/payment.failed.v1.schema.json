@@ -48,9 +48,12 @@
           "enum": [
             "card_declined",
             "insufficient_funds",
+            "authentication_failed",
             "expired",
-            "gateway_unavailable"
-          ]
+            "gateway_unavailable",
+            "amount_mismatch"
+          ],
+          "description": "Событие приходит, когда заказ уже не оплатить. Отказ карты сам по себе события не даёт: покупатель может попробовать снова"
         }
       }
     }

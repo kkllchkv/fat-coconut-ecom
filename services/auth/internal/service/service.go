@@ -37,6 +37,7 @@ type User struct {
 	ID           string
 	Email        string
 	PasswordHash string
+	Role         string // customer или admin
 	CreatedAt    time.Time
 }
 
@@ -56,12 +57,13 @@ type Repository interface {
 	UserByID(ctx context.Context, id string) (User, error)
 	SaveRefreshToken(ctx context.Context, tokenHash []byte, userID string, expiresAt time.Time) error
 	ReplaceRefreshToken(ctx context.Context, oldHash, newHash []byte, expiresAt time.Time) (userID string, err error)
+	SetRole(ctx context.Context, email, role string) error
 	DeleteRefreshToken(ctx context.Context, tokenHash []byte) error
 	Ping(ctx context.Context) error
 }
 
 type TokenManager interface {
-	Issue(userID string) (token string, ttl time.Duration, err error)
+	Issue(userID, role string) (token string, ttl time.Duration, err error)
 	Verify(token string) (userID string, err error)
 }
 
@@ -123,7 +125,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	if err := s.repo.SaveRefreshToken(ctx, hashToken(refresh), user.ID, time.Now().Add(s.refreshTTL)); err != nil {
 		return Session{}, err
 	}
-	return s.newSession(user.ID, refresh)
+	return s.newSession(user, refresh)
 }
 
 // Refresh меняет refresh-токен на новый. Старый сразу перестаёт работать.
@@ -136,7 +138,12 @@ func (s *Service) Refresh(ctx context.Context, oldToken string) (Session, error)
 	if err != nil {
 		return Session{}, err
 	}
-	return s.newSession(userID, refresh)
+	// Роль читаем заново: её могли изменить после входа.
+	user, err := s.repo.UserByID(ctx, userID)
+	if err != nil {
+		return Session{}, err
+	}
+	return s.newSession(user, refresh)
 }
 
 func (s *Service) Logout(ctx context.Context, refreshToken string) error {
@@ -156,12 +163,21 @@ func (s *Service) CurrentUser(ctx context.Context, accessToken string) (User, er
 	return user, err
 }
 
+// MakeAdmin назначает администратора. Новая роль попадёт в токен при входе или обновлении.
+func (s *Service) MakeAdmin(ctx context.Context, email string) error {
+	email, err := normalizeEmail(email)
+	if err != nil {
+		return err
+	}
+	return s.repo.SetRole(ctx, email, "admin")
+}
+
 func (s *Service) Ready(ctx context.Context) error {
 	return s.repo.Ping(ctx)
 }
 
-func (s *Service) newSession(userID, refresh string) (Session, error) {
-	access, ttl, err := s.tokens.Issue(userID)
+func (s *Service) newSession(user User, refresh string) (Session, error) {
+	access, ttl, err := s.tokens.Issue(user.ID, user.Role)
 	if err != nil {
 		return Session{}, fmt.Errorf("выпуск токена: %w", err)
 	}

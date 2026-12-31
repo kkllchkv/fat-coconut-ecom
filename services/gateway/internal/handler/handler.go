@@ -20,10 +20,15 @@ import (
 
 const maxBodyBytes = 1 << 20 // 1 МБ
 
-//go:embed pay.html
-var payHTML string
+var (
+	//go:embed pay.html
+	payHTML string
+	//go:embed code.html
+	codeHTML string
 
-var payPage = template.Must(template.New("pay").Parse(payHTML))
+	payPage  = template.Must(template.New("pay").Parse(payHTML))
+	codePage = template.Must(template.New("code").Parse(codeHTML))
+)
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 
@@ -49,9 +54,16 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /v1/sessions", h.withKey(h.createSession))
 	mux.HandleFunc("GET /v1/sessions/{id}", h.withKey(h.sessionBy(h.gw.Session)))
 	mux.HandleFunc("POST /v1/sessions/{id}/expire", h.withKey(h.sessionBy(h.gw.Expire)))
+	mux.HandleFunc("POST /v1/refunds", h.withKey(h.createRefund))
+	mux.HandleFunc("GET /v1/refunds/{id}", h.withKey(h.getRefund))
+	mux.HandleFunc("GET /v1/registry", h.withKey(h.registry))
 	mux.HandleFunc("GET /pay/{id}", h.showPayPage)
 	mux.HandleFunc("POST /pay/{id}", h.pay)
-	mux.HandleFunc("PUT /control/scenarios/{user_id}", h.setScenario)
+	mux.HandleFunc("GET /3ds/{id}", h.showCodePage)
+	mux.HandleFunc("POST /3ds/{id}", h.confirm)
+	mux.HandleFunc("PUT /control/scenarios/{user_id}", h.withControl(h.setScenario))
+	mux.HandleFunc("POST /control/sessions/{id}/complete", h.withControl(h.completeSession))
+	mux.HandleFunc("POST /control/refunds/{id}/complete", h.withControl(h.completeRefund))
 	mux.HandleFunc("GET /healthz", ok)
 	mux.HandleFunc("GET /readyz", ok)
 	return logRequests(mux)
@@ -63,12 +75,16 @@ type sessionResponse struct {
 	Status      gateway.Status `json:"status"`
 	CheckoutURL string         `json:"checkout_url"`
 	Reason      *string        `json:"reason"`
+	Captured    *int64         `json:"captured_amount"`
 }
 
 func (h *Handler) toResponse(s gateway.Session) sessionResponse {
 	out := sessionResponse{ID: s.ID, PaymentID: s.PaymentID, Status: s.Status, CheckoutURL: h.cfg.PublicURL + "/pay/" + s.ID}
 	if s.Reason != "" {
 		out.Reason = &s.Reason
+	}
+	if s.Status == gateway.StatusSucceeded {
+		out.Captured = &s.Captured
 	}
 	return out
 }
@@ -149,18 +165,27 @@ func (h *Handler) sessionBy(action func(id string) (gateway.Session, error)) htt
 
 type pageData struct {
 	Amount, Error, Message string
+	CodeURL                string // адрес окна подтверждения, если оно нужно
 }
 
 func (h *Handler) showPayPage(w http.ResponseWriter, r *http.Request) {
 	session, err := h.gw.Session(r.PathValue("id"))
 	switch {
 	case err != nil:
-		writePage(w, http.StatusNotFound, pageData{Message: "Такой оплаты нет."})
+		writePage(w, http.StatusNotFound, payPage, pageData{Message: "Такой оплаты нет."})
 	case session.Status != gateway.StatusOpen:
-		writePage(w, http.StatusOK, pageData{Message: closedMessage(session.Status)})
+		writePage(w, http.StatusOK, payPage, pageData{Message: closedMessage(session.Status)})
 	default:
-		writePage(w, http.StatusOK, pageData{Amount: rubles(session.Amount)})
+		writePage(w, http.StatusOK, payPage, openPage(session))
 	}
+}
+
+func openPage(s gateway.Session) pageData {
+	data := pageData{Amount: rubles(s.Amount)}
+	if s.ThreeDS {
+		data.CodeURL = "/3ds/" + s.ID
+	}
+	return data
 }
 
 func (h *Handler) pay(w http.ResponseWriter, r *http.Request) {
@@ -169,16 +194,47 @@ func (h *Handler) pay(w http.ResponseWriter, r *http.Request) {
 	session, err := h.gw.Pay(r.PathValue("id"), card)
 	switch {
 	case errors.Is(err, gateway.ErrNotFound):
-		writePage(w, http.StatusNotFound, pageData{Message: "Такой оплаты нет."})
+		writePage(w, http.StatusNotFound, payPage, pageData{Message: "Такой оплаты нет."})
 	case errors.Is(err, gateway.ErrClosed):
-		writePage(w, http.StatusConflict, pageData{Message: closedMessage(session.Status)})
+		writePage(w, http.StatusConflict, payPage, pageData{Message: closedMessage(session.Status)})
 	case err != nil:
 		// Введённый номер не показываем обратно и не пишем в лог: вдруг карта настоящая.
-		writePage(w, http.StatusUnprocessableEntity, pageData{
+		writePage(w, http.StatusUnprocessableEntity, payPage, pageData{
 			Amount: rubles(session.Amount), Error: "Это не тестовая карта. Возьмите номер из списка ниже.",
 		})
+	case session.ThreeDS:
+		writePage(w, http.StatusOK, payPage, openPage(session))
 	default:
 		http.Redirect(w, r, session.ReturnURL, http.StatusSeeOther)
+	}
+}
+
+type codeData struct {
+	Action, Error, ReturnURL, Message string
+}
+
+// showCodePage это окно банка. Страница оплаты открывает его в iframe.
+func (h *Handler) showCodePage(w http.ResponseWriter, r *http.Request) {
+	session, err := h.gw.Session(r.PathValue("id"))
+	if err != nil || !session.ThreeDS {
+		writePage(w, http.StatusNotFound, codePage, codeData{Message: "Подтверждение не требуется."})
+		return
+	}
+	writePage(w, http.StatusOK, codePage, codeData{Action: r.URL.Path})
+}
+
+func (h *Handler) confirm(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	session, err := h.gw.Confirm(r.PathValue("id"), r.PostFormValue("code"))
+	switch {
+	case errors.Is(err, gateway.ErrWrongCode):
+		writePage(w, http.StatusUnprocessableEntity, codePage, codeData{
+			Action: r.URL.Path, Error: fmt.Sprintf("Код неверный. Осталось попыток: %d.", session.CodesLeft),
+		})
+	case err != nil:
+		writePage(w, http.StatusNotFound, codePage, codeData{Message: "Подтверждение не требуется."})
+	default:
+		writePage(w, http.StatusOK, codePage, codeData{ReturnURL: session.ReturnURL})
 	}
 }
 
@@ -186,6 +242,8 @@ func closedMessage(s gateway.Status) string {
 	switch s {
 	case gateway.StatusSucceeded:
 		return "Этот заказ уже оплачен."
+	case gateway.StatusProcessing:
+		return "Банк ещё обрабатывает оплату. Вернитесь в магазин."
 	case gateway.StatusFailed:
 		return "Оплата не прошла. Вернитесь в магазин."
 	default:
@@ -196,33 +254,91 @@ func closedMessage(s gateway.Status) string {
 func rubles(kopecks int64) string { return fmt.Sprintf("%d,%02d", kopecks/100, kopecks%100) }
 
 func (h *Handler) setScenario(w http.ResponseWriter, r *http.Request) {
-	if !same(r.Header.Get("X-Control-Token"), h.cfg.ControlToken) {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "Неверный ключ", nil)
-		return
-	}
 	userID := r.PathValue("user_id")
 	if !uuidPattern.MatchString(userID) {
 		invalid(w, "user_id", "нужен UUID")
 		return
 	}
 	// Поля, которых нет в запросе, получают обычное поведение.
+	d := gateway.DefaultScenario
 	in := struct {
 		CreateSession string `json:"create_session"`
 		Webhook       string `json:"webhook"`
-	}{"ok", "normal"}
+		Payment       string `json:"payment"`
+		Refund        string `json:"refund"`
+		Registry      string `json:"registry"`
+	}{d.CreateSession, d.Webhook, d.Payment, d.Refund, d.Registry}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if !slices.Contains([]string{"ok", "timeout", "http_500"}, in.CreateSession) {
-		invalid(w, "create_session", "ok, timeout или http_500")
-		return
+	for _, f := range []struct {
+		name, value string
+		allowed     []string
+	}{
+		{"create_session", in.CreateSession, []string{"ok", "timeout", "http_500"}},
+		{"webhook", in.Webhook, []string{"normal", "duplicate", "delayed", "missing", "out_of_order"}},
+		{"payment", in.Payment, []string{"normal", "stuck", "late_success", "wrong_amount"}},
+		{"refund", in.Refund, []string{"ok", "timeout", "http_500", "pending", "failed"}},
+		{"registry", in.Registry, []string{"ok", "missing", "wrong_amount", "wrong_status", "extra"}},
+	} {
+		if !slices.Contains(f.allowed, f.value) {
+			invalid(w, f.name, "одно из: "+strings.Join(f.allowed, ", "))
+			return
+		}
 	}
-	if !slices.Contains([]string{"normal", "duplicate", "delayed", "missing"}, in.Webhook) {
-		invalid(w, "webhook", "normal, duplicate, delayed или missing")
-		return
-	}
-	h.gw.SetScenario(userID, gateway.Scenario{CreateSession: in.CreateSession, Webhook: in.Webhook})
+	h.gw.SetScenario(userID, gateway.Scenario(in))
 	writeJSON(w, http.StatusOK, in)
+}
+
+func (h *Handler) completeSession(w http.ResponseWriter, r *http.Request) {
+	succeeded, ok := readResult(w, r, "card_declined")
+	if !ok {
+		return
+	}
+	session, err := h.gw.Complete(r.PathValue("id"), succeeded)
+	if err != nil {
+		writeGatewayError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.toResponse(session))
+}
+
+func (h *Handler) completeRefund(w http.ResponseWriter, r *http.Request) {
+	succeeded, ok := readResult(w, r, "failed")
+	if !ok {
+		return
+	}
+	refund, err := h.gw.CompleteRefund(r.PathValue("id"), succeeded)
+	if err != nil {
+		writeGatewayError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRefundResponse(refund))
+}
+
+// readResult читает ответ банка: succeeded или слово, которым контракт называет отказ.
+func readResult(w http.ResponseWriter, r *http.Request, failure string) (succeeded, ok bool) {
+	var in struct {
+		Result string `json:"result"`
+	}
+	if !readJSON(w, r, &in) {
+		return false, false
+	}
+	if in.Result != "succeeded" && in.Result != failure {
+		invalid(w, "result", "succeeded или "+failure)
+		return false, false
+	}
+	return in.Result == "succeeded", true
+}
+
+func (h *Handler) withControl(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !same(r.Header.Get("X-Control-Token"), h.cfg.ControlToken) {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Неверный ключ", nil)
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (h *Handler) withKey(next http.HandlerFunc) http.HandlerFunc {
@@ -249,11 +365,11 @@ func invalid(w http.ResponseWriter, field, reason string) {
 		map[string]any{"field": field, "reason": reason})
 }
 
-func writePage(w http.ResponseWriter, status int, data pageData) {
+func writePage(w http.ResponseWriter, status int, page *template.Template, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	if err := payPage.Execute(w, data); err != nil {
+	if err := page.Execute(w, data); err != nil {
 		slog.Warn("страница не отправлена", "error", err)
 	}
 }

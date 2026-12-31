@@ -240,6 +240,59 @@ paths:
                   code: order_not_found
                   message: Заказа нет или он чужой
                   details: {}
+  /api/orders/{id}/cancel:
+    post:
+      operationId: cancelOrder
+      summary: Отменить неоплаченный заказ и вернуть товар на склад
+      description: Если оплата успела пройти в тот же момент, заказ остаётся отменённым, а деньги возвращает
+        payments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Заказ отменён, в том числе повторно
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '404':
+          description: Заказа нет или он чужой
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: order_not_found
+                  message: Заказа нет или он чужой
+                  details: {}
+        '409':
+          description: Заказ уже оплачен или закрыт
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: order_not_cancellable
+                  message: Заказ уже оплачен или закрыт
+                  details: {}
   /healthz:
     get:
       operationId: healthz
@@ -362,6 +415,9 @@ components:
         - PENDING_PAYMENT
         - PAID
         - PAYMENT_FAILED
+        - CANCELLED
+        - PARTIALLY_REFUNDED
+        - REFUNDED
     Order:
       type: object
       required:
@@ -369,6 +425,7 @@ components:
         - status
         - items
         - amount
+        - refunded_amount
         - currency
         - created_at
         - updated_at
@@ -386,6 +443,10 @@ components:
           type: integer
           minimum: 0
           description: Сумма в копейках
+        refunded_amount:
+          type: integer
+          minimum: 0
+          description: Сколько уже вернули, в копейках. Не больше amount
         currency:
           type: string
           enum:
@@ -432,4 +493,4 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access-токен от auth. RS256, поле sub содержит user_id
+      description: Access-токен от auth. RS256, поле sub содержит user_id, поле role роль

@@ -13,6 +13,7 @@
   input { box-sizing: border-box; width: 100%; font: inherit; padding: 12px; border: 1px solid #8b958f; border-radius: 8px; }
   button { width: 100%; font: inherit; font-weight: 600; margin-top: 16px; padding: 12px; border: 0; border-radius: 8px; background: #1f6b4a; color: #fff; cursor: pointer; }
   input:focus-visible, button:focus-visible { outline: 3px solid #e2a93b; outline-offset: 2px; }
+  iframe { width: 100%; height: 260px; border: 1px solid #cfd6d1; border-radius: 8px; margin-top: 12px; }
   .error { color: #a32920; margin: 8px 0 0; }
   .hint { font-size: 14px; color: #55605a; margin: 20px 0 0; padding: 0; list-style: none; }
 </style>
@@ -22,6 +23,10 @@
   <h1>Тестовая оплата</h1>
   {{if .Message}}
   <p data-testid="pay-message">{{.Message}}</p>
+  {{else if .CodeURL}}
+  <p class="amount" data-testid="pay-amount">{{.Amount}} ₽</p>
+  <p>Банк просит подтвердить оплату.</p>
+  <iframe src="{{.CodeURL}}" title="Подтверждение банка" data-testid="pay-3ds"></iframe>
   {{else}}
   <p class="amount" data-testid="pay-amount">{{.Amount}} ₽</p>
   <form method="post">
@@ -34,6 +39,7 @@
     <li>4242 4242 4242 4242: оплата пройдёт</li>
     <li>4000 0000 0000 0002: карта отклонена</li>
     <li>4000 0000 0000 9995: не хватает средств</li>
+    <li>4000 0027 6000 3184: банк попросит код, верный 1234</li>
     <li>Настоящую карту не вводите, шлюз её не примет</li>
   </ul>
   {{end}}

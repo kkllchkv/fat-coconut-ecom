@@ -1,24 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ApiError, errorText, getOrder, getPayment, type Order, type Payment } from '../api'
-import { date, money, shortId } from '../format'
+import { ApiError, cancelOrder, getOrder, getPayment, retryPayment, type Order, type Payment } from '../api'
+import { shortId, useI18n } from '../i18n'
 import { StatusLabel } from '../StatusLabel'
-
-const failureText: Record<string, string> = {
-  card_declined: 'Банк отклонил карту.',
-  insufficient_funds: 'На карте не хватило денег.',
-  expired: 'Время на оплату вышло.',
-  gateway_unavailable: 'Платёжная система не ответила.',
-}
+import { Dialog } from '../ui/Dialog'
+import { toast } from '../ui/toasts'
 
 export function OrderPage() {
   const { id = '' } = useParams()
+  const { t, money, date, errorText } = useI18n()
   const [order, setOrder] = useState<Order | null>(null)
   const [payment, setPayment] = useState<Payment | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const refresh = useRef(() => {})
 
-  // Итог оплаты приходит в магазин отдельно от покупателя, поэтому статус опрашиваем,
-  // пока он не станет конечным.
+  // Итог оплаты приходит в магазин отдельно от покупателя, поэтому заказ перечитываем,
+  // пока в нём ещё что-то может измениться.
   useEffect(() => {
     let active = true
     let timer: number | undefined
@@ -28,21 +27,24 @@ export function OrderPage() {
     setError(null)
 
     async function poll() {
+      window.clearTimeout(timer)
       try {
         const [nextOrder, nextPayment] = await Promise.all([getOrder(id), getPayment(id).catch(ignoreNotFound)])
         if (!active) return
         setOrder(nextOrder)
         setPayment(nextPayment)
         setError(null)
-        if (nextOrder.status !== 'PENDING_PAYMENT') return
+        if (settled(nextOrder, nextPayment)) return
       } catch (e) {
         if (!active) return
         const failure = e instanceof ApiError ? e : new ApiError(0, 'internal_error')
         setError(failure)
         if (failure.status === 404 || failure.status === 401) return
       }
+      window.clearTimeout(timer)
       timer = window.setTimeout(poll, Date.now() - started < 30_000 ? 1000 : 3000)
     }
+    refresh.current = poll
     void poll()
     return () => {
       active = false
@@ -50,61 +52,139 @@ export function OrderPage() {
     }
   }, [id])
 
+  const act = useCallback(async (action: () => Promise<unknown>, done?: string) => {
+    setBusy(true)
+    try {
+      await action()
+      if (done) toast(done)
+    } catch (e) {
+      toast(errorText(e), { kind: 'error' })
+    }
+    setBusy(false)
+    refresh.current()
+  }, [errorText])
+
   if (error?.status === 404) {
     return (
       <section className="empty" data-testid="order-not-found">
-        <h1>Такого заказа нет</h1>
-        <Link to="/orders" className="button">Мои заказы</Link>
+        <h1>{t.order.notFound}</h1>
+        <Link to="/orders" className="button">{t.order.mine}</Link>
       </section>
     )
   }
   return (
     <section className="medium">
       {error && <p className="error" role="alert" data-testid="order-error">{errorText(error)}</p>}
-      {!order && !error && <p className="muted" role="status">Загружаем заказ…</p>}
+      {!order && !error && <p className="muted" role="status">{t.order.loading}</p>}
       {order && (
         <>
-          <h1>Заказ {shortId(order.id)}</h1>
+          <h1>{t.order.title(shortId(order.id))}</h1>
           <p className="muted">{date(order.created_at)}</p>
-          <div className={`status-box ${order.status}`} role="status" data-testid="order-status" data-status={order.status}>
+          <div className={`status-box ${order.status}`} role="status" data-testid="order-status" data-status={order.status} data-payment-status={payment?.status}>
             <StatusLabel status={order.status} />
-            <StatusDetails order={order} payment={payment} />
+            <StatusDetails order={order} payment={payment} busy={busy} onRetry={() => act(() => retryPayment(payment!.id))} />
           </div>
           <ul className="lines">
             {order.items.map((item) => (
               <li key={item.product_id} data-testid="order-line">
-                <span className="line-name">{item.name}, {item.quantity} шт.</span>
+                <span className="line-name">{t.order.line(item.name, item.quantity)}</span>
                 <span className="line-sum">{money(item.price * item.quantity)}</span>
               </li>
             ))}
           </ul>
-          <p className="total">Итого <strong data-testid="order-total">{money(order.amount)}</strong></p>
+          <p className="total">{t.common.total} <strong data-testid="order-total">{money(order.amount)}</strong></p>
+          {payment && payment.refunds.length > 0 && <Refunds payment={payment} />}
+          {order.status === 'PENDING_PAYMENT' && (
+            <button type="button" className="link danger" disabled={busy} onClick={() => setConfirming(true)} data-testid="cancel-order">{t.order.cancel}</button>
+          )}
         </>
+      )}
+      {confirming && (
+        <Dialog title={t.order.cancelTitle} onClose={() => setConfirming(false)} testId="cancel-dialog">
+          <p>{t.order.cancelText}</p>
+          <div className="actions">
+            <button
+              type="button" className="danger" data-testid="cancel-confirm"
+              onClick={() => { setConfirming(false); void act(() => cancelOrder(id), t.order.cancelDone) }}
+            >{t.order.cancelConfirm}</button>
+            <button type="button" className="secondary" onClick={() => setConfirming(false)} data-testid="cancel-dismiss">{t.common.cancel}</button>
+          </div>
+        </Dialog>
       )}
     </section>
   )
 }
 
-function StatusDetails({ order, payment }: { order: Order; payment: Payment | null }) {
-  if (order.status === 'PAID') return <p>Спасибо! Кокосы уже собираются.</p>
-  if (order.status === 'PAYMENT_FAILED') {
+// settled: заказ больше не изменится сам, перечитывать его незачем.
+function settled(order: Order, payment: Payment | null) {
+  if (order.status === 'PENDING_PAYMENT' || !payment) return false
+  if (payment.refunds.some((r) => r.status === 'PENDING')) return false
+  // Отменённый заказ ждёт, пока платёж узнает об отмене и вернёт деньги, если они успели списаться.
+  if (order.status === 'CANCELLED') return payment.status === 'CANCELLED' || payment.refunds.length > 0
+  return true
+}
+
+type DetailsProps = { order: Order; payment: Payment | null; busy: boolean; onRetry: () => void }
+
+function StatusDetails({ order, payment, busy, onRetry }: DetailsProps) {
+  const { t, money, time } = useI18n()
+  const reason = t.failure[payment?.failure_reason ?? '']
+  switch (order.status) {
+    case 'PAID':
+      return <p>{t.order.paid}</p>
+    case 'CANCELLED':
+      return <p>{t.order.cancelled}</p>
+    case 'PARTIALLY_REFUNDED':
+    case 'REFUNDED':
+      return <p data-testid="refunded-sum">{t.order.refunded(money(order.refunded_amount))}</p>
+    case 'PAYMENT_FAILED':
+      return (
+        <>
+          <p data-testid="failure-reason">
+            {reason ?? t.order.failed} {payment?.failure_reason !== 'amount_mismatch' && t.order.notCharged}
+          </p>
+          <Link to="/" className="button">{t.order.again}</Link>
+        </>
+      )
+  }
+  if (payment?.needs_review) return <p data-testid="payment-review">{t.order.review}</p>
+  if (payment?.status === 'PROCESSING') return <p data-testid="payment-processing">{t.order.processing}</p>
+  if (payment?.status === 'DECLINED') {
     return (
       <>
-        <p data-testid="failure-reason">{failureText[payment?.failure_reason ?? ''] ?? 'Оплата не прошла.'} Деньги не списаны.</p>
-        <Link to="/" className="button">Собрать новый заказ</Link>
+        <p data-testid="decline-reason">{reason ?? t.order.failed} {t.order.declined(time(payment.expires_at))}</p>
+        <button type="button" disabled={busy} onClick={onRetry} data-testid="pay-retry">{t.order.retry}</button>
       </>
     )
   }
   if (payment?.status === 'PENDING' && payment.checkout_url && /^https?:\/\//.test(payment.checkout_url)) {
     return (
       <>
-        <p>Если вы уже заплатили, статус обновится сам.</p>
-        <a href={payment.checkout_url} className="button" data-testid="pay-link">Оплатить {money(order.amount)}</a>
+        <p>{t.order.payHint}</p>
+        <a href={payment.checkout_url} className="button" data-testid="pay-link">{t.order.pay(money(order.amount))}</a>
       </>
     )
   }
-  if (payment && payment.status !== 'CREATED') return <p>Получили ответ банка, обновляем заказ…</p>
-  return <p data-testid="payment-preparing">Готовим страницу оплаты…</p>
+  if (payment && payment.status !== 'CREATED') return <p>{t.order.updating}</p>
+  return <p data-testid="payment-preparing">{t.order.preparing}</p>
+}
+
+function Refunds({ payment }: { payment: Payment }) {
+  const { t, money } = useI18n()
+  return (
+    <div data-testid="refunds">
+      <h2>{t.order.refunds}</h2>
+      <ul className="lines">
+        {payment.refunds.map((r) => (
+          <li key={r.id} data-testid="refund" data-status={r.status} data-kind={r.kind}>
+            <span className="line-name">{t.order.refundKind[r.kind]}</span>
+            <span className="muted">{t.order.refundStatus[r.status]}</span>
+            <span className="line-sum">{money(r.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 // 404 значит, что событие о заказе до payments ещё не дошло.

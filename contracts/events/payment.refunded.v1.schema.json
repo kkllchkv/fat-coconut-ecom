@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.refunded v1",
+  "description": "Незнакомые поля получатель игнорирует",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "version",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Одинаков у дублей, по нему получатель их отсекает"
+    },
+    "event_type": {
+      "const": "payment.refunded"
+    },
+    "version": {
+      "const": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "order_id",
+        "payment_id",
+        "refund_id",
+        "kind",
+        "amount",
+        "refunded_total",
+        "currency",
+        "fully_refunded"
+      ],
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "payment_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "refund_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "requested",
+            "order_cancelled",
+            "extra_payment",
+            "amount_mismatch"
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Этот возврат, в копейках"
+        },
+        "refunded_total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Все возвраты по оплате заказа, в копейках. Лишняя оплата и неверная сумма не входят"
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "RUB"
+          ]
+        },
+        "fully_refunded": {
+          "type": "boolean",
+          "description": "Оплата заказа возвращена целиком"
+        }
+      }
+    }
+  }
+}

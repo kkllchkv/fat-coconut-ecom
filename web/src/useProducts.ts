@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { errorText, getProducts, type Product } from './api'
+import { getProducts, type Product } from './api'
+import { useI18n } from './i18n'
 
 export function useProducts() {
+  const { errorText } = useI18n()
   const [products, setProducts] = useState<Product[] | null>(null)
   const [error, setError] = useState('')
 
@@ -12,7 +14,7 @@ export function useProducts() {
     } catch (e) {
       setError(errorText(e))
     }
-  }, [])
+  }, [errorText])
 
   useEffect(() => {
     void reload()

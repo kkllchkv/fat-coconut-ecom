@@ -1,0 +1,26 @@
+import { ApiError } from './api'
+import { ru } from './locales/ru'
+
+const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0 })
+const dates = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+const times = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
+
+const i18n = {
+  t: ru,
+  money: (kopecks: number) => rubles.format(kopecks / 100),
+  date: (iso: string) => dates.format(new Date(iso)),
+  time: (iso: string) => times.format(new Date(iso)),
+  errorText(error: unknown): string {
+    if (!(error instanceof ApiError)) return ru.errors.unknown
+    const known = ru.errors.byCode[error.code]
+    if (known) return known
+    if (error.code !== 'validation_error') return ru.errors.unavailable
+    if (error.details.field === 'email') return ru.errors.email
+    if (error.details.field === 'password') return ru.errors.password
+    return ru.errors.validation
+  },
+}
+
+export const useI18n = () => i18n
+
+export const shortId = (id: string) => id.slice(0, 8)

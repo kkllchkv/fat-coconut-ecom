@@ -1,103 +1,62 @@
-// Package service содержит правила оплаты: открыть сессию в шлюзе, принять итог, не ждать вечно.
-// Про HTTP, SQL и Kafka этот слой ничего не знает.
 package service
 
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 )
 
-type Status string
-
-const (
-	StatusCreated   Status = "CREATED" // сессии в шлюзе ещё нет
-	StatusPending   Status = "PENDING" // сессия открыта, ждём покупателя
-	StatusSucceeded Status = "SUCCEEDED"
-	StatusFailed    Status = "FAILED"
-)
-
-const (
-	ReasonExpired            = "expired"
-	ReasonGatewayUnavailable = "gateway_unavailable"
-)
-
-var (
-	ErrPaymentNotFound = errors.New("платёж не найден")
-	ErrSessionNotFound = errors.New("шлюз не знает такую сессию")
-)
-
-type Payment struct {
-	ID            string
-	OrderID       string
-	UserID        string
-	Status        Status
-	Amount        int64
-	Currency      string
-	SessionID     *string
-	CheckoutURL   *string
-	FailureReason *string
-	ExpiresAt     time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-}
-
-type NewPayment struct {
-	EventID   string
-	OrderID   string
-	UserID    string
-	Amount    int64
-	Currency  string
-	ExpiresAt time.Time
-}
-
-type SessionStatus string
-
-const (
-	SessionOpen      SessionStatus = "OPEN"
-	SessionSucceeded SessionStatus = "SUCCEEDED"
-	SessionFailed    SessionStatus = "FAILED"
-	SessionExpired   SessionStatus = "EXPIRED"
-)
-
-type Session struct {
-	ID          string
-	Status      SessionStatus
-	CheckoutURL string
-	Reason      string
-}
-
 type Gateway interface {
-	CreateSession(ctx context.Context, p Payment, returnURL string) (Session, error)
+	CreateSession(ctx context.Context, p Payment, a Attempt, returnURL string) (Session, error)
 	Session(ctx context.Context, id string) (Session, error)
 	ExpireSession(ctx context.Context, id string) (Session, error)
+	CreateRefund(ctx context.Context, r Refund, sessionID string) (GatewayRefund, error)
+	Refund(ctx context.Context, id string) (GatewayRefund, error)
+	Registry(ctx context.Context, from, to time.Time) (startedAt time.Time, ops []Operation, err error)
 }
+
+// Key говорит, по какому номеру искать платёж.
+type Key struct {
+	Column string // id, order_id, attempt_id, refund_id
+	Value  string
+}
+
+func ByID(id string) Key           { return Key{"id", id} }
+func ByOrder(orderID string) Key   { return Key{"order_id", orderID} }
+func ByAttempt(id string) Key      { return Key{"attempt_id", id} }
+func ByRefund(refundID string) Key { return Key{"refund_id", refundID} }
 
 type Repository interface {
 	// Create возвращает false, если событие или заказ уже обработаны.
 	Create(ctx context.Context, p NewPayment) (bool, error)
-	ByOrder(ctx context.Context, userID, orderID string) (Payment, error)
-	// ClaimDue берёт один платёж, которым пора заняться, и прячет его от других на время lease.
-	ClaimDue(ctx context.Context, lease time.Duration) (p Payment, found bool, err error)
-	Open(ctx context.Context, id string, s Session, nextCheck time.Time) error
-	Postpone(ctx context.Context, id string, nextCheck time.Time) error
-	// Finish ставит конечный статус и записывает событие. Пустая причина значит успех.
-	// Возвращает false, если платёж уже завершён.
-	Finish(ctx context.Context, id, reason string) (bool, error)
-	// HasSession проверяет, что вебхук относится к известному платежу и его сессии.
-	HasSession(ctx context.Context, id, sessionID string) (bool, error)
+	Load(ctx context.Context, key Key) (*Case, error)
+	// Change блокирует платёж, отдаёт его правилам и одной транзакцией сохраняет изменения.
+	Change(ctx context.Context, key Key, rules func(*Case) error) (*Case, error)
+	// ChangeOnce делает то же для события Kafka. Возвращает false, если событие уже обработано
+	// или такого платежа нет.
+	ChangeOnce(ctx context.Context, eventID string, key Key, rules func(*Case) error) (bool, error)
+	Ledger(ctx context.Context, paymentID string) ([]LedgerEntry, error)
+	Stuck(ctx context.Context) ([]StuckItem, error)
+
+	// ClaimPayment и ClaimRefund берут одну операцию, которой пора заняться,
+	// и прячут её от других до времени lease.
+	ClaimPayment(ctx context.Context, lease time.Time) (id string, err error)
+	ClaimRefund(ctx context.Context, lease time.Time) (id string, err error)
+
+	FinishedOperations(ctx context.Context, from, to time.Time) ([]Operation, error)
+	Operations(ctx context.Context, ids []string) ([]Operation, error)
+	SaveReconciliation(ctx context.Context, r Reconciliation) (Reconciliation, error)
+	Reconciliations(ctx context.Context, limit int) ([]Reconciliation, error)
 }
 
 type Config struct {
-	ReturnURL         string
-	PaymentTTL        time.Duration
-	RetryInterval     time.Duration
-	ReconcileInterval time.Duration
-	GatewayTimeout    time.Duration
+	Timing
+	ReturnURL      string
+	PaymentTTL     time.Duration
+	GatewayTimeout time.Duration
 }
 
 type Service struct {
@@ -110,123 +69,235 @@ func New(repo Repository, gw Gateway, cfg Config) *Service {
 	return &Service{repo: repo, gw: gw, cfg: cfg}
 }
 
-func (s *Service) PaymentByOrder(ctx context.Context, userID, orderID string) (Payment, error) {
-	return s.repo.ByOrder(ctx, userID, orderID)
+// clock округляет время до микросекунд: точнее PostgreSQL не хранит.
+func clock() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
+
+// PaymentByOrder прячет чужой платёж: он выглядит как несуществующий.
+func (s *Service) PaymentByOrder(ctx context.Context, userID, orderID string) (*Case, error) {
+	c, err := s.repo.Load(ctx, ByOrder(orderID))
+	if err == nil && c.Payment.UserID != userID {
+		return nil, ErrPaymentNotFound
+	}
+	return c, err
 }
+
+// AdminPayment возвращает платёж вместе с журналом проводок.
+func (s *Service) AdminPayment(ctx context.Context, key Key) (*Case, []LedgerEntry, error) {
+	c, err := s.repo.Load(ctx, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	ledger, err := s.repo.Ledger(ctx, c.Payment.ID)
+	return c, ledger, err
+}
+
+func (s *Service) Stuck(ctx context.Context) ([]StuckItem, error) { return s.repo.Stuck(ctx) }
 
 // CreatePayment вызывается на событие order.created. Сессию откроет фоновый процесс,
 // поэтому медленный шлюз не останавливает чтение Kafka.
 func (s *Service) CreatePayment(ctx context.Context, p NewPayment) (bool, error) {
-	p.ExpiresAt = time.Now().Add(s.cfg.PaymentTTL)
+	p.ExpiresAt = clock().Add(s.cfg.PaymentTTL)
 	return s.repo.Create(ctx, p)
 }
 
-// ApplyWebhook записывает итог из вебхука. Повтор ничего не меняет.
-func (s *Service) ApplyWebhook(ctx context.Context, paymentID, sessionID, reason string) error {
-	known, err := s.repo.HasSession(ctx, paymentID, sessionID)
-	if err != nil {
+// CancelOrder вызывается на событие order.cancelled.
+func (s *Service) CancelOrder(ctx context.Context, eventID, orderID string) (bool, error) {
+	return s.repo.ChangeOnce(ctx, eventID, ByOrder(orderID), func(c *Case) error {
+		c.cancel(clock())
+		return nil
+	})
+}
+
+func (s *Service) Retry(ctx context.Context, userID, paymentID string) (c *Case, created bool, err error) {
+	c, err = s.repo.Change(ctx, ByID(paymentID), func(c *Case) error {
+		if c.Payment.UserID != userID {
+			return ErrPaymentNotFound
+		}
+		created, err = c.retry(clock())
 		return err
-	}
-	if !known {
-		return ErrPaymentNotFound
-	}
-	return s.finish(ctx, paymentID, reason, "webhook")
+	})
+	return c, created, err
+}
+
+func (s *Service) Refund(ctx context.Context, paymentID, key string, amount int64) (r Refund, created bool, err error) {
+	key = strings.ToLower(key) // UUID в базе хранится строчными буквами
+	_, err = s.repo.Change(ctx, ByID(paymentID), func(c *Case) error {
+		refund, isNew, err := c.requestRefund(key, amount, clock())
+		if err == nil {
+			r, created = *refund, isNew
+		}
+		return err
+	})
+	return r, created, err
+}
+
+func (s *Service) Recheck(ctx context.Context, paymentID string) error {
+	_, err := s.repo.Change(ctx, ByID(paymentID), func(c *Case) error {
+		c.recheck(clock())
+		return nil
+	})
+	return err
+}
+
+func (s *Service) Resolve(ctx context.Context, paymentID string, accept bool) error {
+	_, err := s.repo.Change(ctx, ByID(paymentID), func(c *Case) error { return c.resolve(accept, clock()) })
+	return err
+}
+
+// ApplyWebhook записывает ответ банка из вебхука.
+func (s *Service) ApplyWebhook(ctx context.Context, attemptID string, session Session) error {
+	attemptID = strings.ToLower(attemptID)
+	_, err := s.repo.Change(ctx, ByAttempt(attemptID), func(c *Case) error {
+		a := c.attempt(attemptID)
+		if a.SessionID == nil || *a.SessionID != session.ID {
+			return ErrPaymentNotFound
+		}
+		c.settle(a, session, s.cfg.Timing, clock())
+		return nil
+	})
+	return err
 }
 
 const (
-	workers      = 8 // сколько платежей обрабатывается одновременно
+	workers      = 8 // сколько операций обрабатывается одновременно
 	pollInterval = 500 * time.Millisecond
 )
 
-// Run ведёт незавершённые платежи, пока сервис не остановят.
+// Run ведёт незавершённые платежи и возвраты, пока сервис не остановят.
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	for range workers {
-		wg.Go(func() {
-			for ctx.Err() == nil {
-				payment, found, err := s.repo.ClaimDue(ctx, 2*s.cfg.GatewayTimeout+5*time.Second)
-				if err == nil && found {
-					err = s.advance(ctx, payment, time.Now())
-				}
-				if err != nil && ctx.Err() == nil {
-					slog.Error("платёж не обработан, попробуем снова", "payment_id", payment.ID, "error", err)
-				}
-				if err != nil || !found {
-					select {
-					case <-ctx.Done():
-					case <-time.After(pollInterval):
-					}
-				}
-			}
-		})
+		wg.Go(func() { s.work(ctx, "платёж", s.repo.ClaimPayment, s.advancePayment) })
+		wg.Go(func() { s.work(ctx, "возврат", s.repo.ClaimRefund, s.advanceRefund) })
 	}
 	wg.Wait()
 }
 
-// advance делает следующий шаг: открывает сессию, сверяет её статус или закрывает по времени.
-func (s *Service) advance(ctx context.Context, p Payment, now time.Time) error {
-	expired := !now.Before(p.ExpiresAt)
-	if p.Status == StatusCreated {
-		if expired {
-			// Ссылку на оплату покупатель не получал, значит, заплатить он не мог.
-			return s.finish(ctx, p.ID, ReasonGatewayUnavailable, "timeout")
+func (s *Service) work(ctx context.Context, what string,
+	claim func(ctx context.Context, lease time.Time) (string, error),
+	advance func(ctx context.Context, id string, lease time.Time) error,
+) {
+	for ctx.Err() == nil {
+		// Если сервис упадёт посреди работы, операция снова станет доступна после lease.
+		lease := clock().Add(2*s.cfg.GatewayTimeout + 5*time.Second)
+		id, err := claim(ctx, lease)
+		if err == nil && id != "" {
+			err = advance(ctx, id, lease)
 		}
-		// Ключ идемпотентности это id платежа: повтор вернёт ту же сессию, а не создаст вторую.
-		session, err := s.gw.CreateSession(ctx, p, strings.ReplaceAll(s.cfg.ReturnURL, "{order_id}", p.OrderID))
-		if err != nil {
-			return s.retry(ctx, p, now, err)
+		if err != nil && ctx.Err() == nil {
+			slog.Error(what+" не обработан, попробуем снова", "id", id, "error", err)
 		}
-		slog.Info("сессия оплаты открыта", "payment_id", p.ID, "session_id", session.ID)
-		return s.repo.Open(ctx, p.ID, session, earliest(now.Add(s.cfg.ReconcileInterval), p.ExpiresAt))
-	}
-
-	if p.SessionID == nil {
-		return fmt.Errorf("у платежа %s в статусе PENDING нет сессии", p.ID)
-	}
-	ask := s.gw.Session
-	if expired {
-		ask = s.gw.ExpireSession // если покупатель успел заплатить, шлюз ответит SUCCEEDED
-	}
-	session, err := ask(ctx, *p.SessionID)
-	if expired && errors.Is(err, ErrSessionNotFound) {
-		return s.finish(ctx, p.ID, ReasonExpired, "timeout") // шлюз потерял сессию, оплатить её нельзя
-	}
-	if err != nil {
-		return s.retry(ctx, p, now, err)
-	}
-	switch session.Status {
-	case SessionSucceeded:
-		return s.finish(ctx, p.ID, "", "reconcile")
-	case SessionFailed:
-		return s.finish(ctx, p.ID, session.Reason, "reconcile")
-	case SessionExpired:
-		return s.finish(ctx, p.ID, ReasonExpired, "timeout")
-	default:
-		return s.repo.Postpone(ctx, p.ID, earliest(now.Add(s.cfg.ReconcileInterval), p.ExpiresAt))
+		if err != nil || id == "" {
+			select {
+			case <-ctx.Done():
+			case <-time.After(pollInterval):
+			}
+		}
 	}
 }
 
-func (s *Service) retry(ctx context.Context, p Payment, now time.Time, reason error) error {
-	slog.Warn("шлюз не ответил, попробуем снова", "payment_id", p.ID, "error", reason)
-	next := now.Add(s.cfg.RetryInterval)
-	if p.ExpiresAt.After(now) {
-		next = earliest(next, p.ExpiresAt)
-	}
-	return s.repo.Postpone(ctx, p.ID, next)
-}
-
-func (s *Service) finish(ctx context.Context, id, reason, source string) error {
-	changed, err := s.repo.Finish(ctx, id, reason)
+// advancePayment делает следующий шаг: открывает сессию, спрашивает о ней или закрывает.
+// Запрос к шлюзу идёт без блокировки в базе, поэтому после него платёж читается заново.
+func (s *Service) advancePayment(ctx context.Context, id string, lease time.Time) error {
+	c, err := s.repo.Load(ctx, ByID(id))
 	if err != nil {
 		return err
 	}
-	slog.Info("итог оплаты", "payment_id", id, "reason", reason, "source", source, "applied", changed)
-	return nil
+	a, closing := c.Active(), c.closing(clock())
+	if a == nil || (a.Status == AttemptCreated && closing) {
+		_, err := s.repo.Change(ctx, ByID(id), func(c *Case) error {
+			if now := clock(); c.closing(now) {
+				c.abandon(now)
+			} else if c.Payment.Status == StatusDeclined {
+				c.wake(c.Payment.ExpiresAt)
+			}
+			return nil
+		})
+		return err
+	}
+
+	var session Session
+	switch {
+	case a.Status == AttemptCreated:
+		// Ключ идемпотентности это id попытки: повтор вернёт ту же сессию, а не создаст вторую.
+		session, err = s.gw.CreateSession(ctx, c.Payment, *a, strings.ReplaceAll(s.cfg.ReturnURL, "{order_id}", c.Payment.OrderID))
+	case closing:
+		session, err = s.gw.ExpireSession(ctx, *a.SessionID) // если покупатель успел заплатить, ответ будет SUCCEEDED
+		if errors.Is(err, ErrSessionNotFound) {
+			session, err = Session{Status: SessionExpired}, nil // шлюз потерял сессию, оплатить её нельзя
+		}
+	default:
+		session, err = s.gw.Session(ctx, *a.SessionID)
+	}
+	if err != nil {
+		slog.Warn("шлюз не ответил, попробуем снова", "payment_id", id, "attempt_id", a.ID, "error", err)
+	}
+	_, changeErr := s.repo.Change(ctx, ByID(id), func(c *Case) error {
+		c.answer(c.attempt(a.ID), session, err, lease, s.cfg.Timing, clock())
+		return nil
+	})
+	return changeErr
 }
 
-func earliest(a, b time.Time) time.Time {
-	if a.Before(b) {
-		return a
+// answer применяет ответ шлюза на запрос фонового процесса. Ошибка значит, что ответа нет.
+func (c *Case) answer(a *Attempt, s Session, err error, lease time.Time, t Timing, now time.Time) {
+	switch {
+	case err != nil:
+	case a.Status == AttemptCreated:
+		c.opened(a, s, t, now)
+		return
+	case s.Status != SessionOpen:
+		c.settle(a, s, t, now)
 	}
-	return b
+	// Пока мы ждали шлюз, платёж мог измениться, и следующую проверку уже назначили.
+	if c.Payment.NextCheckAt == nil || !c.Payment.NextCheckAt.Equal(lease) {
+		return
+	}
+	next := now.Add(t.ReconcileInterval)
+	if err != nil {
+		next = now.Add(t.RetryInterval)
+		if now.Sub(c.Payment.ExpiresAt) >= t.StuckAfter {
+			c.flag(ReviewGatewaySilent, now)
+		}
+	}
+	if a.Status == AttemptProcessing && now.Sub(a.UpdatedAt) >= t.StuckAfter {
+		c.flag(ReviewProcessingTooLong, now)
+	}
+	if c.Payment.Open() && c.Payment.ExpiresAt.After(now) {
+		next = earliest(next, c.Payment.ExpiresAt)
+	}
+	c.wake(next)
+}
+
+// advanceRefund отправляет возврат в шлюз или узнаёт, чем он закончился.
+func (s *Service) advanceRefund(ctx context.Context, id string, _ time.Time) error {
+	c, err := s.repo.Load(ctx, ByRefund(id))
+	if err != nil {
+		return err
+	}
+	r := c.refund(id)
+	if r.Status != RefundPending {
+		return nil
+	}
+	var answer GatewayRefund
+	if r.GatewayID != nil {
+		answer, err = s.gw.Refund(ctx, *r.GatewayID)
+	} else {
+		answer, err = s.gw.CreateRefund(ctx, *r, *c.attempt(r.AttemptID).SessionID)
+	}
+	if errors.Is(err, ErrRefundRejected) {
+		slog.Warn("шлюз отказал в возврате", "refund_id", id)
+		answer, err = GatewayRefund{Status: RefundFailed}, nil
+	}
+	_, changeErr := s.repo.Change(ctx, ByRefund(id), func(c *Case) error {
+		now, r := clock(), c.refund(id)
+		if err != nil {
+			slog.Warn("шлюз не ответил на возврат, попробуем снова", "refund_id", id, "error", err)
+			c.postponeRefund(r, now.Add(s.cfg.RetryInterval), s.cfg.Timing, now)
+			return nil
+		}
+		c.settleRefund(r, answer, s.cfg.Timing, now)
+		return nil
+	})
+	return changeErr
 }

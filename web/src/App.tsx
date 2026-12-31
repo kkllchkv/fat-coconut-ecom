@@ -2,12 +2,14 @@ import { useEffect, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { logout } from './api'
 import { clearCart, useCart } from './cart'
+import { useI18n } from './i18n'
 import { AuthPage } from './pages/AuthPage'
 import { CartPage } from './pages/CartPage'
 import { CatalogPage } from './pages/CatalogPage'
 import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { useSession } from './session'
+import { Toasts } from './ui/toasts'
 
 export function App() {
   const { pathname } = useLocation()
@@ -29,11 +31,13 @@ export function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
+      <Toasts />
     </>
   )
 }
 
 function Header() {
+  const { t } = useI18n()
   const { user, loading, setUser } = useSession()
   const navigate = useNavigate()
   const count = Object.values(useCart()).reduce((sum, n) => sum + n, 0)
@@ -49,14 +53,14 @@ function Header() {
   return (
     <header>
       <Link to="/" className="logo" data-testid="nav-home">FatCoconut</Link>
-      <nav aria-label="Основное меню">
-        {user && <NavLink to="/orders" data-testid="nav-orders">Заказы</NavLink>}
+      <nav aria-label={t.nav.menu}>
+        {user && <NavLink to="/orders" data-testid="nav-orders">{t.nav.orders}</NavLink>}
         <NavLink to="/cart" data-testid="nav-cart">
-          Корзина{count > 0 && <span className="badge" data-testid="cart-count">{count}</span>}
+          {t.nav.cart}{count > 0 && <span className="badge" data-testid="cart-count">{count}</span>}
         </NavLink>
-        {!loading && !user && <NavLink to="/login" data-testid="nav-login">Войти</NavLink>}
+        {!loading && !user && <NavLink to="/login" data-testid="nav-login">{t.nav.login}</NavLink>}
         {user && (
-          <button type="button" className="link" onClick={leave} title={user.email} data-testid="logout">Выйти</button>
+          <button type="button" className="link" onClick={leave} title={user.email} data-testid="logout">{t.nav.logout}</button>
         )}
       </nav>
     </header>
@@ -65,18 +69,20 @@ function Header() {
 
 // Private показывает страницу только после входа и запоминает, куда вернуться.
 function Private({ children }: { children: ReactNode }) {
+  const { t } = useI18n()
   const { user, loading } = useSession()
   const { pathname } = useLocation()
-  if (loading) return <p className="muted" role="status">Загружаем…</p>
+  if (loading) return <p className="muted" role="status">{t.common.loading}</p>
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(pathname)}`} replace />
   return children
 }
 
 function NotFound() {
+  const { t } = useI18n()
   return (
     <section className="empty" data-testid="not-found">
-      <h1>Такой страницы нет</h1>
-      <Link to="/" className="button">Открыть каталог</Link>
+      <h1>{t.common.notFound}</h1>
+      <Link to="/" className="button">{t.common.openCatalog}</Link>
     </section>
   )
 }

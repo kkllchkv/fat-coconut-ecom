@@ -39,8 +39,15 @@ func (s *Sender) Send(url, mode string, w Webhook) {
 			return
 		}
 		s.deliver(url, w)
-		if mode == "duplicate" {
+		switch mode {
+		case "duplicate":
 			s.deliver(url, w)
+		case "out_of_order":
+			// Промежуточный статус приходит позже итога. Магазин не должен откатиться назад.
+			s.deliver(url, Webhook{
+				ID: newID("whk_"), Type: "session.processing", SessionID: w.SessionID, PaymentID: w.PaymentID,
+				CreatedAt: w.CreatedAt.Add(-time.Second),
+			})
 		}
 	}()
 }

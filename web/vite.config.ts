@@ -13,6 +13,8 @@ export default defineConfig({
       '/api/products': 'http://localhost:8082',
       '/api/orders': 'http://localhost:8082',
       '/api/payments': 'http://localhost:8083',
+      '/api/admin/payments': 'http://localhost:8083',
+      '/api/admin/reconciliations': 'http://localhost:8083',
     },
   },
 })

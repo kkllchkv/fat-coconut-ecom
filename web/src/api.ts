@@ -1,6 +1,6 @@
 // Запросы к магазину по контрактам из contracts/openapi.
 
-export type User = { id: string; email: string }
+export type User = { id: string; email: string; role: 'customer' | 'admin' }
 
 export type Product = {
   id: number
@@ -12,20 +12,38 @@ export type Product = {
   image_url: string
 }
 
-export type OrderStatus = 'PENDING_PAYMENT' | 'PAID' | 'PAYMENT_FAILED'
+export type OrderStatus =
+  | 'PENDING_PAYMENT' | 'PAID' | 'PAYMENT_FAILED' | 'CANCELLED' | 'PARTIALLY_REFUNDED' | 'REFUNDED'
 
 export type Order = {
   id: string
   status: OrderStatus
   items: { product_id: number; name: string; quantity: number; price: number }[]
   amount: number
+  refunded_amount: number
+  created_at: string
+}
+
+export type Refund = {
+  id: string
+  amount: number
+  kind: 'requested' | 'order_cancelled' | 'extra_payment' | 'amount_mismatch'
+  status: 'PENDING' | 'SUCCEEDED' | 'FAILED'
   created_at: string
 }
 
 export type Payment = {
-  status: 'CREATED' | 'PENDING' | 'SUCCEEDED' | 'FAILED'
+  id: string
+  order_id: string
+  status: 'CREATED' | 'PENDING' | 'PROCESSING' | 'DECLINED' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED'
+  amount: number
+  refunded_amount: number
   checkout_url: string | null
   failure_reason: string | null
+  attempt: number
+  needs_review: boolean
+  refunds: Refund[]
+  expires_at: string
 }
 
 export type Page<T> = { items: T[]; total: number }
@@ -146,20 +164,7 @@ export const getOrder = (id: string): Promise<Order> => sendAsUser('GET', `/api/
 export const getPayment = (orderId: string): Promise<Payment> =>
   sendAsUser('GET', `/api/payments?order_id=${encodeURIComponent(orderId)}`)
 
-export function errorText(error: unknown): string {
-  if (!(error instanceof ApiError)) return 'Что-то сломалось. Обновите страницу.'
-  switch (error.code) {
-    case 'network_error':
-      return 'Нет связи с магазином. Проверьте интернет и попробуйте ещё раз.'
-    case 'invalid_credentials':
-      return 'Неверный email или пароль.'
-    case 'email_taken':
-      return 'Этот email уже зарегистрирован. Войдите с ним.'
-    case 'validation_error':
-      if (error.details.field === 'email') return 'Проверьте email: похоже, в нём опечатка.'
-      if (error.details.field === 'password') return 'Пароль должен быть от 8 символов и не слишком длинным.'
-      return 'Проверьте данные и попробуйте ещё раз.'
-    default:
-      return 'Магазин сейчас не отвечает. Попробуйте ещё раз через минуту.'
-  }
-}
+export const cancelOrder = (id: string): Promise<Order> => sendAsUser('POST', `/api/orders/${encodeURIComponent(id)}/cancel`)
+
+export const retryPayment = (paymentId: string): Promise<Payment> =>
+  sendAsUser('POST', `/api/payments/${encodeURIComponent(paymentId)}/retry`)

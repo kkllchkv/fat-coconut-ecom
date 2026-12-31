@@ -151,6 +151,10 @@ func saveOrderCreated(ctx context.Context, tx pgx.Tx, order service.Order) error
 	for _, i := range order.Items {
 		data.Items = append(data.Items, events.OrderItem{ProductID: i.ProductID, Quantity: i.Quantity, Price: i.Price})
 	}
+	return saveEvent(ctx, tx, events.OrderCreated, order.ID, data)
+}
+
+func saveEvent(ctx context.Context, tx pgx.Tx, eventType, orderID string, data any) error {
 	rawData, err := json.Marshal(data)
 	if err != nil {
 		return err
@@ -160,17 +164,17 @@ func saveOrderCreated(ctx context.Context, tx pgx.Tx, order service.Order) error
 		return err
 	}
 	payload, err := json.Marshal(events.Envelope{
-		EventID: eventID, EventType: events.OrderCreated, Version: 1, OccurredAt: time.Now().UTC(), Data: rawData,
+		EventID: eventID, EventType: eventType, Version: 1, OccurredAt: time.Now().UTC(), Data: rawData,
 	})
 	if err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO outbox (topic, key, payload) VALUES ($1, $2, $3)`,
-		events.OrdersTopic, order.ID, payload)
+		events.OrdersTopic, orderID, payload)
 	return err
 }
 
-const orderColumns = `id::text, user_id::text, status, amount, currency, created_at, updated_at`
+const orderColumns = `id::text, user_id::text, status, amount, refunded_amount, currency, created_at, updated_at`
 
 func (r *Repository) Orders(ctx context.Context, userID string, limit, offset int) ([]service.Order, int, error) {
 	var total int
@@ -217,7 +221,7 @@ func orderByID(ctx context.Context, db querier, userID, orderID string) (service
 
 func scanOrder(row pgx.Row) (service.Order, error) {
 	var o service.Order
-	err := row.Scan(&o.ID, &o.UserID, &o.Status, &o.Amount, &o.Currency, &o.CreatedAt, &o.UpdatedAt)
+	err := row.Scan(&o.ID, &o.UserID, &o.Status, &o.Amount, &o.Refunded, &o.Currency, &o.CreatedAt, &o.UpdatedAt)
 	return o, err
 }
 
@@ -270,15 +274,71 @@ func (r *Repository) ApplyPayment(ctx context.Context, p service.PaymentResult) 
 		if p.Paid {
 			return nil
 		}
-		// Блокируем товары по возрастанию id, в том же порядке, что и reserve.
-		_, err = tx.Exec(ctx, `
-			WITH locked AS (
-				SELECT p.id, i.quantity FROM products p
-				JOIN order_items i ON i.product_id = p.id
-				WHERE i.order_id = $1 ORDER BY p.id FOR UPDATE OF p
-			)
-			UPDATE products SET available = available + locked.quantity
-			FROM locked WHERE products.id = locked.id`, p.OrderID)
+		return returnStock(ctx, tx, p.OrderID)
+	})
+	return applied && err == nil, err
+}
+
+// returnStock возвращает резерв заказа. Товары блокируются по возрастанию id,
+// в том же порядке, что и в reserve.
+func returnStock(ctx context.Context, tx pgx.Tx, orderID string) error {
+	_, err := tx.Exec(ctx, `
+		WITH locked AS (
+			SELECT p.id, i.quantity FROM products p
+			JOIN order_items i ON i.product_id = p.id
+			WHERE i.order_id = $1 ORDER BY p.id FOR UPDATE OF p
+		)
+		UPDATE products SET available = available + locked.quantity
+		FROM locked WHERE products.id = locked.id`, orderID)
+	return err
+}
+
+// CancelOrder спорит за заказ с ApplyPayment: кто первым сменит PENDING_PAYMENT, тот и прав.
+func (r *Repository) CancelOrder(ctx context.Context, userID, orderID string) (service.Order, error) {
+	var order service.Order
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			UPDATE orders SET status = 'CANCELLED', updated_at = now()
+			WHERE id = $1 AND user_id = $2 AND status = 'PENDING_PAYMENT'`, orderID, userID)
+		if err != nil {
+			return err
+		}
+		if order, err = orderByID(ctx, tx, userID, orderID); err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			if order.Status == service.StatusCancelled {
+				return nil
+			}
+			return service.ErrNotCancellable
+		}
+		if err := returnStock(ctx, tx, orderID); err != nil {
+			return err
+		}
+		return saveEvent(ctx, tx, events.OrderCancelled, orderID, events.OrderCancelledData{OrderID: orderID, UserID: userID})
+	})
+	return order, err
+}
+
+// ApplyRefund записывает, сколько денег вернули. Отменённый заказ остаётся отменённым.
+// Товар на склад не возвращается: деньги возвращают и за бутылки, которые уже уехали.
+func (r *Repository) ApplyRefund(ctx context.Context, in service.RefundResult) (bool, error) {
+	applied := false
+	err := pgx.BeginFunc(ctx, r.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO processed_events (event_id) VALUES ($1) ON CONFLICT DO NOTHING`, in.EventID)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err // ошибка или дубль
+		}
+		status := service.StatusPartiallyRefunded
+		if in.Full {
+			status = service.StatusRefunded
+		}
+		// Сумма только растёт, поэтому запоздалое событие ничего не испортит.
+		tag, err = tx.Exec(ctx, `
+			UPDATE orders SET refunded_amount = least($2, amount), updated_at = now(),
+				status = CASE WHEN status IN ('PAID', 'PARTIALLY_REFUNDED') THEN $3 ELSE status END
+			WHERE id = $1 AND refunded_amount < $2`, in.OrderID, in.Total, status)
+		applied = err == nil && tag.RowsAffected() == 1
 		return err
 	})
 	return applied && err == nil, err

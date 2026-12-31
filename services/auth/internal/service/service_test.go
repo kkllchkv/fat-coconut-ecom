@@ -62,12 +62,22 @@ func (f *fakeRepo) DeleteRefreshToken(_ context.Context, hash []byte) error {
 	return nil
 }
 
+func (f *fakeRepo) SetRole(_ context.Context, email, role string) error {
+	u, ok := f.users[email]
+	if !ok {
+		return ErrNotFound
+	}
+	u.Role = role
+	f.users[email] = u
+	return nil
+}
+
 func (f *fakeRepo) Ping(context.Context) error { return nil }
 
 // fakeTokens выпускает токен вида "token:<id>".
 type fakeTokens struct{}
 
-func (fakeTokens) Issue(id string) (string, time.Duration, error) {
+func (fakeTokens) Issue(id, _ string) (string, time.Duration, error) {
 	return "token:" + id, time.Minute, nil
 }
 

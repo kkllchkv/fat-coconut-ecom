@@ -12,7 +12,9 @@ func TestParsePayment(t *testing.T) {
 		ok, unknown bool
 	}{
 		{"верное", `{"event_id":"` + id + `","event_type":"payment.failed","version":1,"data":{"order_id":"` + id + `","new":1}}`, true, false},
-		{"чужой тип", `{"event_id":"` + id + `","event_type":"payment.refunded","version":1,"data":{}}`, false, true},
+		{"чужой тип", `{"event_id":"` + id + `","event_type":"payment.pending","version":1,"data":{}}`, false, true},
+		{"возврат", `{"event_id":"` + id + `","event_type":"payment.refunded","version":1,"data":{"order_id":"` + id + `","refunded_total":5}}`, true, false},
+		{"возврат без суммы", `{"event_id":"` + id + `","event_type":"payment.refunded","version":1,"data":{"order_id":"` + id + `"}}`, false, false},
 		{"не JSON", `{oops`, false, false},
 		{"JSON без полей", `{}`, false, false},
 		{"новая версия", `{"event_id":"` + id + `","event_type":"payment.failed","version":2,"data":{"order_id":"` + id + `"}}`, false, false},

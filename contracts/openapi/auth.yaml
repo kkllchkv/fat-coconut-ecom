@@ -194,6 +194,7 @@ components:
       required:
         - id
         - email
+        - role
         - created_at
       properties:
         id:
@@ -202,6 +203,12 @@ components:
         email:
           type: string
           format: email
+        role:
+          type: string
+          enum:
+            - customer
+            - admin
+          description: Администратора назначает команда auth make-admin, через API это сделать нельзя
         created_at:
           type: string
           format: date-time
@@ -246,7 +253,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Access-токен от auth. RS256, поле sub содержит user_id
+      description: Access-токен от auth. RS256, поле sub содержит user_id, поле role роль
     refreshCookie:
       type: apiKey
       in: cookie

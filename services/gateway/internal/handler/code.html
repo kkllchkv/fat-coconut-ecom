@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Подтверждение банка</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; color: #26302b; margin: 0; padding: 20px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input { box-sizing: border-box; width: 100%; font: inherit; letter-spacing: .3em; padding: 12px; border: 1px solid #8b958f; border-radius: 8px; }
+  button { width: 100%; font: inherit; font-weight: 600; margin-top: 16px; padding: 12px; border: 0; border-radius: 8px; background: #24476b; color: #fff; cursor: pointer; }
+  input:focus-visible, button:focus-visible { outline: 3px solid #e2a93b; outline-offset: 2px; }
+  .error { color: #a32920; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+{{if .Message}}
+<p data-testid="code-message">{{.Message}}</p>
+{{else if .ReturnURL}}
+<p data-testid="code-message">Возвращаем вас в магазин. <a href="{{.ReturnURL}}" target="_top">Вернуться сейчас</a></p>
+<script>window.top.location.replace({{.ReturnURL}})</script>
+{{else}}
+<form method="post" action="{{.Action}}">
+  <label for="code">Код из SMS</label>
+  <input id="code" name="code" data-testid="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="4" required{{if .Error}} aria-invalid="true" aria-describedby="error"{{end}}>
+  {{if .Error}}<p class="error" id="error" role="alert" data-testid="code-error">{{.Error}}</p>{{end}}
+  <button type="submit" data-testid="code-submit">Подтвердить</button>
+</form>
+{{end}}
+</body>
+</html>

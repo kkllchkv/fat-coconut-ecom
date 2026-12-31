@@ -15,9 +15,12 @@ import (
 type Status string
 
 const (
-	StatusPendingPayment Status = "PENDING_PAYMENT"
-	StatusPaid           Status = "PAID"
-	StatusPaymentFailed  Status = "PAYMENT_FAILED"
+	StatusPendingPayment    Status = "PENDING_PAYMENT"
+	StatusPaid              Status = "PAID"
+	StatusPaymentFailed     Status = "PAYMENT_FAILED"
+	StatusCancelled         Status = "CANCELLED"
+	StatusPartiallyRefunded Status = "PARTIALLY_REFUNDED"
+	StatusRefunded          Status = "REFUNDED"
 )
 
 const (
@@ -28,6 +31,7 @@ const (
 var (
 	ErrProductNotFound = errors.New("товар не найден")
 	ErrOrderNotFound   = errors.New("заказ не найден")
+	ErrNotCancellable  = errors.New("заказ уже оплачен или закрыт")
 	ErrKeyReused       = errors.New("ключ идемпотентности повторён с другим телом")
 )
 
@@ -65,6 +69,7 @@ type Order struct {
 	Status    Status
 	Items     []OrderItem
 	Amount    int64
+	Refunded  int64
 	Currency  string
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -97,6 +102,14 @@ type PaymentResult struct {
 	Paid    bool
 }
 
+// RefundResult приходит событием payment.refunded.
+type RefundResult struct {
+	EventID string
+	OrderID string
+	Total   int64 // всего возвращено по заказу
+	Full    bool
+}
+
 type Repository interface {
 	Products(ctx context.Context, limit, offset int) ([]Product, int, error)
 	Product(ctx context.Context, id int) (Product, error)
@@ -104,7 +117,10 @@ type Repository interface {
 	CreateOrder(ctx context.Context, order NewOrder) (result Order, created bool, err error)
 	Orders(ctx context.Context, userID string, limit, offset int) ([]Order, int, error)
 	Order(ctx context.Context, userID, orderID string) (Order, error)
+	// CancelOrder отменяет неоплаченный заказ. Уже отменённый возвращает без изменений.
+	CancelOrder(ctx context.Context, userID, orderID string) (Order, error)
 	ApplyPayment(ctx context.Context, result PaymentResult) (applied bool, err error)
+	ApplyRefund(ctx context.Context, result RefundResult) (applied bool, err error)
 }
 
 type Service struct {
@@ -148,6 +164,14 @@ func (s *Service) CreateOrder(ctx context.Context, userID, key string, items []R
 	return s.repo.CreateOrder(ctx, NewOrder{
 		UserID: userID, IdempotencyKey: key, RequestHash: hash[:], Items: items,
 	})
+}
+
+func (s *Service) CancelOrder(ctx context.Context, userID, orderID string) (Order, error) {
+	return s.repo.CancelOrder(ctx, userID, orderID)
+}
+
+func (s *Service) ApplyRefund(ctx context.Context, result RefundResult) (bool, error) {
+	return s.repo.ApplyRefund(ctx, result)
 }
 
 // ApplyPayment переводит заказ в PAID или PAYMENT_FAILED. Повтор события ничего не меняет.
