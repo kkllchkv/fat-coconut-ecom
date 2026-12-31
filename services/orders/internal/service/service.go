@@ -88,16 +88,18 @@ type ProductPage struct {
 }
 
 type Product struct {
-	ID          int
-	Name        string
-	Description string
-	Kind        string
-	VolumeML    int
-	Price       int64
-	Currency    string
-	Available   int
-	ImageURL    string
-	Source      Source `json:"-"`
+	ID           int
+	Name         string
+	Description  string
+	Kind         string
+	VolumeML     int
+	Price        int64
+	Currency     string
+	Available    int
+	ImageURL     string
+	Rating       *float64 // nil, пока отзывов нет
+	ReviewsCount int
+	Source       Source `json:"-"`
 }
 
 type Order struct {
@@ -160,6 +162,7 @@ type RefundResult struct {
 
 type Repository interface {
 	AdminRepository
+	ReviewRepository
 	Products(ctx context.Context, f ProductFilter) (ProductPage, error)
 	Product(ctx context.Context, id int) (Product, error)
 	// ProductsByID пропускает id, которых нет в каталоге.
@@ -181,12 +184,13 @@ type Notifier interface {
 }
 
 type Service struct {
-	repo   Repository
-	notify Notifier
+	repo         Repository
+	notify       Notifier
+	preparePhoto func([]byte) ([]byte, error)
 }
 
-func New(repo Repository, notify Notifier) *Service {
-	return &Service{repo: repo, notify: notify}
+func New(repo Repository, notify Notifier, preparePhoto func([]byte) ([]byte, error)) *Service {
+	return &Service{repo: repo, notify: notify, preparePhoto: preparePhoto}
 }
 
 func (s *Service) Products(ctx context.Context, f ProductFilter) (ProductPage, error) {

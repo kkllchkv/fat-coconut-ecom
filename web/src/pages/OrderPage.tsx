@@ -102,6 +102,7 @@ export function OrderPage() {
             {order.items.map((item) => (
               <li key={item.product_id} data-testid="order-line">
                 <span className="line-name">{t.order.line(item.name, item.quantity)}</span>
+                {(order.status === 'PAID' || order.status === 'PARTIALLY_REFUNDED') && <Link to={`/?product=${item.product_id}`} data-testid="write-review">{t.review.write}</Link>}
                 <span className="line-sum">{money(item.price * item.quantity)}</span>
               </li>
             ))}

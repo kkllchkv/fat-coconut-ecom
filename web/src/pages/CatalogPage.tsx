@@ -63,7 +63,7 @@ export function CatalogPage() {
         {products?.map((p) => <ProductCard key={p.id} product={p} onOpen={() => open(p.id)} />)}
       </ul>
       {productId && (
-        <ProductDialog key={productId} id={productId} known={products?.find((p) => String(p.id) === productId)} onClose={() => set({ product: null })} />
+        <ProductDialog key={productId} id={productId} known={products?.find((p) => String(p.id) === productId)} onClose={() => set({ product: null })} onReview={reload} />
       )}
     </>
   )

@@ -24,7 +24,8 @@ func New(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
 }
 
-const productColumns = `id, name, description, kind, volume_ml, price, currency, available, image_url`
+const productColumns = `id, name, description, kind, volume_ml, price, currency, available, image_url,
+	round(rating_sum::numeric / nullif(reviews_count, 0), 1)::float8, reviews_count`
 
 // matches отбирает товары по всем фильтрам, кроме цены. Пустой список слов подходит всем.
 // Слова сравниваются без регистра и диакритики.
@@ -103,7 +104,8 @@ func scanProduct(row pgx.Row) (service.Product, error) {
 
 // productFields идёт в том же порядке, что и productColumns.
 func productFields(p *service.Product) []any {
-	return []any{&p.ID, &p.Name, &p.Description, &p.Kind, &p.VolumeML, &p.Price, &p.Currency, &p.Available, &p.ImageURL}
+	return []any{&p.ID, &p.Name, &p.Description, &p.Kind, &p.VolumeML, &p.Price, &p.Currency, &p.Available, &p.ImageURL,
+		&p.Rating, &p.ReviewsCount}
 }
 
 // CreateOrder одной транзакцией резервирует товар, создаёт заказ и записывает событие в outbox.

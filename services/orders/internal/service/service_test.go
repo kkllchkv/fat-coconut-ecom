@@ -48,7 +48,7 @@ func TestCreateOrderValidation(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, _, err := New(&captureRepo{}, nil).CreateOrder(context.Background(), "u", "k", c.cart)
+			_, _, err := New(&captureRepo{}, nil, nil).CreateOrder(context.Background(), "u", "k", c.cart)
 			invalid, _ := errors.AsType[ValidationError](err)
 			if invalid.Field != c.wantField || (c.wantField == "" && err != nil) {
 				t.Fatalf("ожидали ошибку в поле %q, получили %v", c.wantField, err)
@@ -60,7 +60,7 @@ func TestCreateOrderValidation(t *testing.T) {
 func TestRequestHash(t *testing.T) {
 	hash := func(cart Cart) []byte {
 		repo := &captureRepo{}
-		if _, _, err := New(repo, nil).CreateOrder(context.Background(), "u", "k", cart); err != nil {
+		if _, _, err := New(repo, nil, nil).CreateOrder(context.Background(), "u", "k", cart); err != nil {
 			t.Fatal(err)
 		}
 		return repo.got.RequestHash

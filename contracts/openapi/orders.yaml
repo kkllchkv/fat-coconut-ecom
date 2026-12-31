@@ -1119,6 +1119,304 @@ paths:
                   code: promo_code_not_found
                   message: Такого промокода нет
                   details: {}
+  /api/products/{id}/reviews:
+    get:
+      operationId: listReviews
+      summary: Отзывы о товаре, новые первыми
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          description: Размер страницы
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          description: Сколько пропустить
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Страница отзывов
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - total
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Review'
+                  total:
+                    type: integer
+        '404':
+          description: Товара нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: product_not_found
+                  message: Товара нет
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+      security: []
+    post:
+      operationId: createReview
+      summary: Оставить отзыв, можно с фотографией
+      description: Один отзыв о товаре от покупателя. Фотография пережимается в JPEG не больше 1600 точек
+        по стороне, поэтому место съёмки и другие скрытые данные из файла не сохраняются
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - rating
+              properties:
+                rating:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                text:
+                  type: string
+                  maxLength: 1000
+                photo:
+                  type: string
+                  format: binary
+                  description: JPEG, PNG или WebP до 5 МБ
+      responses:
+        '201':
+          description: Отзыв сохранён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '403':
+          description: Нет оплаченного заказа с этим товаром. Полностью возвращённый заказ не считается
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: purchase_required
+                  message: Отзыв оставляет тот, кто купил товар
+                  details: {}
+        '404':
+          description: Товара нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: product_not_found
+                  message: Товара нет
+                  details: {}
+        '409':
+          description: Отзыв об этом товаре уже есть
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: review_exists
+                  message: Отзыв об этом товаре уже есть
+                  details: {}
+        '413':
+          description: Фотография больше 5 МБ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: photo_too_large
+                  message: Фотография больше 5 МБ
+                  details: {}
+        '415':
+          description: Тип определяется по содержимому файла, имя и Content-Type не важны
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: photo_not_supported
+                  message: Подходят только JPEG, PNG и WebP
+                  details: {}
+        '422':
+          description: 'details.field: rating, text или photo (файл повреждён или больше 25 мегапикселей)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
+  /api/products/{id}/reviews/mine:
+    get:
+      operationId: getMyReview
+      summary: Свой отзыв и право его оставить
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Состояние
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - can_review
+                  - review
+                properties:
+                  can_review:
+                    type: boolean
+                    description: Товар куплен, а отзыва ещё нет
+                  review:
+                    oneOf:
+                      - $ref: '#/components/schemas/Review'
+                      - type: 'null'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '404':
+          description: Товара нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: product_not_found
+                  message: Товара нет
+                  details: {}
+  /api/reviews/{id}/photo:
+    get:
+      operationId: getReviewPhoto
+      summary: Фотография из отзыва
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: JPEG
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Фотографии нет
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: photo_not_found
+                  message: Фотографии нет
+                  details: {}
+      security: []
+  /api/reviews/{id}:
+    delete:
+      operationId: deleteReview
+      summary: Удалить отзыв
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      description: Покупатель удаляет свой отзыв, администратор любой
+      responses:
+        '204':
+          description: Удалён
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: Нет токена, он неверный или истёк
+                  details: {}
+        '404':
+          description: Отзыва нет или он чужой
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: review_not_found
+                  message: Отзыва нет или он чужой
+                  details: {}
 components:
   schemas:
     Product:
@@ -1133,6 +1431,8 @@ components:
         - currency
         - available
         - image_url
+        - rating
+        - reviews_count
       properties:
         id:
           type: integer
@@ -1171,6 +1471,16 @@ components:
           description: Остаток за вычетом резерва
         image_url:
           type: string
+        rating:
+          type:
+            - number
+            - 'null'
+          minimum: 1
+          maximum: 5
+          description: Средняя оценка с одним знаком после запятой, null пока отзывов нет
+        reviews_count:
+          type: integer
+          minimum: 0
     ProductPage:
       type: object
       required:
@@ -1592,6 +1902,32 @@ components:
             - string
             - 'null'
           format: date-time
+        created_at:
+          type: string
+          format: date-time
+    Review:
+      type: object
+      required:
+        - id
+        - rating
+        - text
+        - photo_url
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+        text:
+          type: string
+        photo_url:
+          type:
+            - string
+            - 'null'
+          description: Путь к фотографии на этом же сайте
         created_at:
           type: string
           format: date-time

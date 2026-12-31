@@ -25,6 +25,7 @@ import (
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/handler"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/live"
+	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/photo"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/repository"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/service"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/token"
@@ -100,7 +101,7 @@ func serve(ctx context.Context) error {
 	defer redisClient.Close()
 
 	bus := live.NewBus(redisClient)
-	svc := service.New(cache.New(repository.New(db), redisClient, cfg.CatalogTTL), bus)
+	svc := service.New(cache.New(repository.New(db), redisClient, cfg.CatalogTTL), bus, photo.Normalize)
 	// Redis здесь не проверяем: без него магазин продолжает продавать.
 	ready := func(ctx context.Context) error { return errors.Join(db.Ping(ctx), kafka.Ping(ctx)) }
 	h := handler.New(svc, tokens, bus, ready, ctx.Done())

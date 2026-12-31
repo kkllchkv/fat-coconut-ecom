@@ -85,6 +85,22 @@ func (c *Catalog) UpdateProduct(ctx context.Context, change service.ProductChang
 	return product, err
 }
 
+func (c *Catalog) CreateReview(ctx context.Context, in service.NewReview) (service.Review, error) {
+	review, err := c.Repository.CreateReview(ctx, in)
+	if err == nil {
+		c.invalidate(ctx) // изменилась средняя оценка
+	}
+	return review, err
+}
+
+func (c *Catalog) DeleteReview(ctx context.Context, id, userID string, anyOwner bool) error {
+	err := c.Repository.DeleteReview(ctx, id, userID, anyOwner)
+	if err == nil {
+		c.invalidate(ctx)
+	}
+	return err
+}
+
 // invalidate вызывается после сохранения в базе. Если Redis в этот момент недоступен,
 // старые ответы проживут не дольше ttl.
 func (c *Catalog) invalidate(ctx context.Context) {

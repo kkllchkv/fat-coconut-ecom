@@ -3,6 +3,7 @@ import { setQuantity, useCart } from '../cart'
 import { useI18n } from '../i18n'
 import type { Dictionary } from '../locales/ru'
 import { Quantity } from '../Quantity'
+import { Rating } from './Rating'
 
 export function ProductCard({ product, onOpen }: { product: Product; onOpen: () => void }) {
   const { t, money } = useI18n()
@@ -12,6 +13,7 @@ export function ProductCard({ product, onOpen }: { product: Product; onOpen: () 
         <img src={product.image_url} alt="" width="200" height="240" />
       </button>
       <h2 data-testid="product-name">{product.name}</h2>
+      <Rating product={product} />
       <p>{product.description}</p>
       <p className="muted" data-testid="product-stock">{stockText(t, product)}</p>
       <div className="buy">

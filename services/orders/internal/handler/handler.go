@@ -45,6 +45,11 @@ func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/products", h.listProducts)
 	mux.HandleFunc("GET /api/products/{id}", h.getProduct)
+	mux.HandleFunc("GET /api/products/{id}/reviews", h.listReviews)
+	mux.HandleFunc("GET /api/products/{id}/reviews/mine", h.withUser(h.myReview))
+	mux.HandleFunc("POST /api/products/{id}/reviews", h.withUser(h.createReview))
+	mux.HandleFunc("DELETE /api/reviews/{id}", h.withToken(h.deleteReview))
+	mux.HandleFunc("GET /api/reviews/{id}/photo", h.reviewPhoto)
 	mux.HandleFunc("GET /api/gift-boxes", h.listGiftBoxes)
 	mux.HandleFunc("POST /api/cart/quote", h.quoteCart)
 	mux.HandleFunc("POST /api/orders", h.withUser(h.createOrder))
@@ -59,15 +64,17 @@ func (h *Handler) Routes() http.Handler {
 }
 
 type productResponse struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Kind        string `json:"kind"`
-	VolumeML    int    `json:"volume_ml"`
-	Price       int64  `json:"price"`
-	Currency    string `json:"currency"`
-	Available   int    `json:"available"`
-	ImageURL    string `json:"image_url"`
+	ID           int      `json:"id"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Kind         string   `json:"kind"`
+	VolumeML     int      `json:"volume_ml"`
+	Price        int64    `json:"price"`
+	Currency     string   `json:"currency"`
+	Available    int      `json:"available"`
+	ImageURL     string   `json:"image_url"`
+	Rating       *float64 `json:"rating"`
+	ReviewsCount int      `json:"reviews_count"`
 }
 
 type orderResponse struct {
@@ -141,12 +148,7 @@ func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getProduct(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 32)
-	if err != nil {
-		writeServiceError(w, r, service.ErrProductNotFound)
-		return
-	}
-	product, err := h.svc.Product(r.Context(), int(id))
+	product, err := h.svc.Product(r.Context(), productID(r))
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -285,7 +287,7 @@ func intParam(r *http.Request, name string, fallback, low, high int) (int, error
 func toProductResponse(p service.Product) productResponse {
 	return productResponse{
 		ID: p.ID, Name: p.Name, Description: p.Description, Kind: p.Kind, VolumeML: p.VolumeML, Price: p.Price,
-		Currency: p.Currency, Available: p.Available, ImageURL: p.ImageURL,
+		Currency: p.Currency, Available: p.Available, ImageURL: p.ImageURL, Rating: p.Rating, ReviewsCount: p.ReviewsCount,
 	}
 }
 
@@ -324,6 +326,16 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
 			map[string]any{"field": invalid.Field, "reason": invalid.Reason})
+	case errors.Is(err, service.ErrNotPurchased):
+		writeError(w, http.StatusForbidden, "purchase_required", "Отзыв оставляет тот, кто купил товар", nil)
+	case errors.Is(err, service.ErrReviewExists):
+		writeError(w, http.StatusConflict, "review_exists", "Отзыв об этом товаре уже есть", nil)
+	case errors.Is(err, service.ErrReviewNotFound):
+		writeError(w, http.StatusNotFound, "review_not_found", "Отзыва нет", nil)
+	case errors.Is(err, service.ErrPhotoNotFound):
+		writeError(w, http.StatusNotFound, "photo_not_found", "Фотографии нет", nil)
+	case errors.Is(err, service.ErrPhotoType):
+		writeError(w, http.StatusUnsupportedMediaType, "photo_not_supported", "Подходят только JPEG, PNG и WebP", nil)
 	case errors.As(err, &outOfStock):
 		writeError(w, http.StatusConflict, "out_of_stock", "Недостаточно товара",
 			map[string]any{"product_id": outOfStock.ProductID, "available": outOfStock.Available})

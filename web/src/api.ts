@@ -11,7 +11,13 @@ export type Product = {
   price: number
   available: number
   image_url: string
+  rating: number | null
+  reviews_count: number
 }
+
+export type Review = { id: string; rating: number; text: string; photo_url: string | null; created_at: string }
+
+export type MyReview = { can_review: boolean; review: Review | null }
 
 export type ProductPage = Page<Product> & { price_range: { min: number; max: number } | null }
 
@@ -94,16 +100,17 @@ export function whenSessionLost(callback: () => void) {
 }
 
 async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal, as: 'json' | 'blob' = 'json') {
+  const isForm = body instanceof FormData // у формы с файлом браузер сам напишет Content-Type
   let response: Response
   try {
     response = await fetch(path, {
       method,
       headers: {
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...(body === undefined || isForm ? {} : { 'Content-Type': 'application/json' }),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || isForm ? body : JSON.stringify(body),
       signal,
     })
   } catch {
@@ -188,6 +195,16 @@ export const getProducts = (query: string, signal?: AbortSignal): Promise<Produc
   send('GET', `/api/products?${query}`, undefined, {}, signal)
 
 export const getProduct = (id: string): Promise<Product> => send('GET', `/api/products/${encodeURIComponent(id)}`)
+
+export const getReviews = (productId: number, offset: number): Promise<Page<Review>> =>
+  send('GET', `/api/products/${productId}/reviews?limit=20&offset=${offset}`)
+
+export const getMyReview = (productId: number): Promise<MyReview> => sendAsUser('GET', `/api/products/${productId}/reviews/mine`)
+
+export const createReview = (productId: number, form: FormData): Promise<Review> =>
+  sendAsUser('POST', `/api/products/${productId}/reviews`, form)
+
+export const deleteReview = (id: string) => sendAsUser('DELETE', `/api/reviews/${encodeURIComponent(id)}`)
 
 export const getBoxSizes = (): Promise<{ items: BoxSize[] }> => send('GET', '/api/gift-boxes')
 

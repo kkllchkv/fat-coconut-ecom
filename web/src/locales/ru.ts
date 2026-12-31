@@ -22,6 +22,12 @@ export const ru = {
     add: 'В корзину', addNamed: (name: string) => `В корзину: ${name}`,
     quantity: (name: string) => `Количество: ${name}`, less: 'Убрать одну', more: 'Добавить одну',
   },
+  review: {
+    title: 'Отзывы', empty: 'Отзывов пока нет', rating: 'Оценка', stars: (n: number) => `${n} из 5`, average: (n: string) => `Средняя оценка ${n} из 5,`,
+    count: (n: number) => `Отзывов: ${n}`, text: 'Расскажите, как вам напиток', photo: 'Перетащите фотографию или нажмите, чтобы выбрать',
+    photoAlt: 'Фотография из отзыва', photoRemove: 'Убрать фотографию', send: 'Оставить отзыв', sending: 'Отправляем…', chooseRating: 'Поставьте оценку.',
+    saved: 'Спасибо за отзыв', remove: 'Удалить отзыв', removed: 'Отзыв удалён', write: 'Оставить отзыв',
+  },
   kind: { pure: 'Чистая', fruit: 'С соком', sparkling: 'Газированная', dessert: 'Десертная' },
   filters: {
     title: 'Фильтры', search: 'Найти напиток', suggestions: 'Подсказки', kind: 'Вид', inStock: 'В наличии', price: 'Цена',
@@ -86,10 +92,13 @@ export const ru = {
     unknown: 'Что-то сломалось. Обновите страницу.', email: 'Проверьте email: похоже, в нём опечатка.',
     password: 'Пароль должен быть от 8 символов и не слишком длинным.', validation: 'Проверьте данные и попробуйте ещё раз.',
     tooMany: (seconds: number) => `Слишком много попыток. Попробуйте снова через ${seconds} с.`,
+    photo: 'Не получилось открыть фотографию. Попробуйте другую, до 25 мегапикселей.',
     unavailable: 'Магазин сейчас не отвечает. Попробуйте ещё раз через минуту.',
     byCode: {
       network_error: 'Нет связи с магазином. Проверьте интернет и попробуйте ещё раз.',
       invalid_credentials: 'Неверный email или пароль.', email_taken: 'Этот email уже зарегистрирован. Войдите с ним.',
+      photo_too_large: 'Фотография больше 5 МБ.', photo_not_supported: 'Подойдёт фотография в формате JPEG, PNG или WebP.',
+      review_exists: 'Вы уже писали об этом напитке.', purchase_required: 'Отзыв может оставить тот, кто купил этот напиток.',
       order_not_cancellable: 'Заказ уже оплачен или закрыт, отменить его нельзя.',
       payment_not_retryable: 'Оплатить этот заказ больше нельзя.',
     } as Record<string, string>,

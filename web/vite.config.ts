@@ -11,6 +11,7 @@ export default defineConfig({
     proxy: {
       '/api/auth': 'http://localhost:8081',
       '/api/products': 'http://localhost:8082',
+      '/api/reviews': 'http://localhost:8082',
       '/api/orders': 'http://localhost:8082',
       '/api/cart': 'http://localhost:8082',
       '/api/gift-boxes': 'http://localhost:8082',
