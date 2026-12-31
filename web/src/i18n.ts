@@ -1,7 +1,7 @@
 import { ApiError } from './api'
 import { ru } from './locales/ru'
 
-const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0 })
+const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', trailingZeroDisplay: 'stripIfInteger' })
 const dates = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
 const times = new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' })
 
@@ -12,6 +12,7 @@ const i18n = {
   time: (iso: string) => times.format(new Date(iso)),
   errorText(error: unknown): string {
     if (!(error instanceof ApiError)) return ru.errors.unknown
+    if (error.code === 'too_many_attempts') return ru.errors.tooMany(Number(error.details.retry_after))
     const known = ru.errors.byCode[error.code]
     if (known) return known
     if (error.code !== 'validation_error') return ru.errors.unavailable

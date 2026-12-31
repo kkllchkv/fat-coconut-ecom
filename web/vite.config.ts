@@ -12,6 +12,8 @@ export default defineConfig({
       '/api/auth': 'http://localhost:8081',
       '/api/products': 'http://localhost:8082',
       '/api/orders': 'http://localhost:8082',
+      '/api/cart': 'http://localhost:8082',
+      '/api/gift-boxes': 'http://localhost:8082',
       '/api/payments': 'http://localhost:8083',
       '/api/admin/payments': 'http://localhost:8083',
       '/api/admin/reconciliations': 'http://localhost:8083',

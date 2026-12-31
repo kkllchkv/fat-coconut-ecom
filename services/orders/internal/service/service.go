@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 )
 
@@ -61,21 +60,38 @@ const (
 	SourceBypass Source = "BYPASS" // Redis недоступен
 )
 
+// ProductFilter: пустое поле значит, что покупатель этот фильтр не задал.
 type ProductFilter struct {
-	Limit  int
-	Offset int
+	Words    []string // каждое слово должно найтись в названии или описании
+	Kinds    []string
+	MinPrice *int64
+	MaxPrice *int64
+	InStock  bool
+	Sort     string
+	Limit    int
+	Offset   int
 }
+
+// Kinds это виды напитков, Sorts это порядки каталога.
+var (
+	Kinds = []string{"pure", "fruit", "sparkling", "dessert"}
+	Sorts = []string{"", "price_asc", "price_desc", "name"}
+)
+
+type PriceRange struct{ Min, Max int64 }
 
 type ProductPage struct {
 	Items  []Product
 	Total  int
-	Source Source `json:"-"`
+	Prices *PriceRange // без учёта MinPrice и MaxPrice
+	Source Source      `json:"-"`
 }
 
 type Product struct {
 	ID          int
 	Name        string
 	Description string
+	Kind        string
 	VolumeML    int
 	Price       int64
 	Currency    string
@@ -89,7 +105,11 @@ type Order struct {
 	UserID    string
 	Status    Status
 	Items     []OrderItem
-	Amount    int64
+	GiftBoxes []GiftBox
+	Subtotal  int64 // до скидки
+	Discount  int64
+	PromoCode *string
+	Amount    int64 // к оплате
 	Refunded  int64
 	Currency  string
 	CreatedAt time.Time
@@ -103,17 +123,24 @@ type OrderItem struct {
 	Price     int64
 }
 
-// RequestedItem это то, что прислал покупатель: цену и название он не выбирает.
-type RequestedItem struct {
-	ProductID int `json:"product_id"`
-	Quantity  int `json:"quantity"`
+type GiftBox struct {
+	Size    int
+	Price   int64 // цена коробки
+	Message string
+	Items   []GiftBoxItem
+}
+
+type GiftBoxItem struct {
+	ProductID int
+	Name      string
+	Price     int64
 }
 
 type NewOrder struct {
 	UserID         string
 	IdempotencyKey string
 	RequestHash    []byte
-	Items          []RequestedItem
+	Cart           Cart
 }
 
 // PaymentResult приходит из Kafka событием payment.succeeded или payment.failed.
@@ -134,6 +161,9 @@ type RefundResult struct {
 type Repository interface {
 	Products(ctx context.Context, f ProductFilter) (ProductPage, error)
 	Product(ctx context.Context, id int) (Product, error)
+	// ProductsByID пропускает id, которых нет в каталоге.
+	ProductsByID(ctx context.Context, ids []int) (map[int]Product, error)
+	PromoCode(ctx context.Context, code string) (PromoCode, error)
 	// CreateOrder возвращает created=false, если такой запрос уже был выполнен.
 	CreateOrder(ctx context.Context, order NewOrder) (result Order, created bool, err error)
 	Orders(ctx context.Context, userID string, limit, offset int) ([]Order, int, error)
@@ -174,23 +204,31 @@ func (s *Service) Order(ctx context.Context, userID, orderID string) (Order, err
 	return s.repo.Order(ctx, userID, orderID)
 }
 
-func (s *Service) CreateOrder(ctx context.Context, userID, key string, items []RequestedItem) (Order, bool, error) {
-	if err := validateItems(items); err != nil {
+func (s *Service) CreateOrder(ctx context.Context, userID, key string, cart Cart) (Order, bool, error) {
+	cart, err := cart.normalize()
+	if err != nil {
 		return Order{}, false, err
 	}
-	// Единый порядок товаров нужен дважды: порядок в запросе не влияет на хеш,
-	// а два заказа с одинаковыми товарами не заблокируют друг друга в базе.
-	items = slices.Clone(items)
-	slices.SortFunc(items, func(a, b RequestedItem) int { return a.ProductID - b.ProductID })
-
-	body, err := json.Marshal(items)
+	if len(cart.Items)+len(cart.GiftBoxes) == 0 {
+		return Order{}, false, ValidationError{Field: "items", Reason: "заказ пустой"}
+	}
+	if cart.PromoCode != "" && !promoPattern.MatchString(cart.PromoCode) {
+		return Order{}, false, PromoError{Reason: PromoUnknown}
+	}
+	body, err := json.Marshal(cart)
 	if err != nil {
 		return Order{}, false, err
 	}
 	hash := sha256.Sum256(body)
 	return s.repo.CreateOrder(ctx, NewOrder{
-		UserID: userID, IdempotencyKey: key, RequestHash: hash[:], Items: items,
+		UserID: userID, IdempotencyKey: key, RequestHash: hash[:], Cart: cart,
 	})
+}
+
+// BoxPrice нужен хранилищу, чтобы записать цену коробки в заказ. Размер уже проверен.
+func BoxPrice(size int) int64 {
+	price, _ := boxPrice(size)
+	return price
 }
 
 func (s *Service) CancelOrder(ctx context.Context, userID, orderID string) (Order, error) {
@@ -216,21 +254,4 @@ func (s *Service) ApplyPayment(ctx context.Context, result PaymentResult) (bool,
 		s.notify.OrderChanged(ctx, result.OrderID)
 	}
 	return applied, err
-}
-
-func validateItems(items []RequestedItem) error {
-	if len(items) == 0 || len(items) > maxItems {
-		return ValidationError{Field: "items", Reason: fmt.Sprintf("от 1 до %d позиций", maxItems)}
-	}
-	seen := map[int]bool{}
-	for _, item := range items {
-		if item.Quantity < 1 || item.Quantity > maxQuantity {
-			return ValidationError{Field: "quantity", Reason: fmt.Sprintf("от 1 до %d", maxQuantity)}
-		}
-		if seen[item.ProductID] {
-			return ValidationError{Field: "product_id", Reason: "товар указан дважды"}
-		}
-		seen[item.ProductID] = true
-	}
-	return nil
 }

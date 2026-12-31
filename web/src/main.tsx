@@ -9,7 +9,7 @@ import './styles.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter useTransitions={false}>
       <SessionProvider>
         <App />
       </SessionProvider>

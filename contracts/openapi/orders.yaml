@@ -11,9 +11,57 @@ paths:
   /api/products:
     get:
       operationId: listProducts
-      summary: Каталог
+      summary: Каталог с поиском и фильтрами
       security: []
       parameters:
+        - name: q
+          in: query
+          description: Поиск по названию и описанию. Регистр и диакритика не важны, найтись должны все
+            слова. Совпадения в названии идут первыми
+          schema:
+            type: string
+            maxLength: 100
+        - name: kind
+          in: query
+          description: Вид. Можно повторить параметр, чтобы выбрать несколько
+          schema:
+            type: array
+            items:
+              type: string
+              enum:
+                - pure
+                - fruit
+                - sparkling
+                - dessert
+              description: Чистая вода, с соком, газированная, десертная
+          explode: true
+        - name: min_price
+          in: query
+          description: Цена от, в копейках
+          schema:
+            type: integer
+            minimum: 0
+        - name: max_price
+          in: query
+          description: Цена до, в копейках. Не меньше min_price
+          schema:
+            type: integer
+            minimum: 0
+        - name: in_stock
+          in: query
+          description: true оставляет только то, что есть в наличии
+          schema:
+            type: boolean
+            default: false
+        - name: sort
+          in: query
+          description: Порядок. Без него сначала самые подходящие
+          schema:
+            type: string
+            enum:
+              - price_asc
+              - price_desc
+              - name
         - name: limit
           in: query
           description: Размер страницы
@@ -96,6 +144,97 @@ paths:
                   code: product_not_found
                   message: Товар не найден
                   details: {}
+  /api/gift-boxes:
+    get:
+      operationId: listGiftBoxes
+      summary: Размеры подарочных коробок
+      security: []
+      responses:
+        '200':
+          description: Коробки
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - size
+                        - price
+                      properties:
+                        size:
+                          type: integer
+                        price:
+                          type: integer
+                          minimum: 0
+                          description: Сумма в копейках
+  /api/cart/quote:
+    post:
+      operationId: quoteCart
+      summary: Посчитать корзину
+      description: 'Ничего не резервирует. Товары, которых больше нет в каталоге, пропускаются. Токен
+        не нужен, поэтому already_used здесь не бывает: это проверяется при оформлении'
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: []
+              properties:
+                items:
+                  type: array
+                  minItems: 0
+                  maxItems: 20
+                  description: product_id не повторяются
+                  items:
+                    type: object
+                    required:
+                      - product_id
+                      - quantity
+                    properties:
+                      product_id:
+                        type: integer
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        maximum: 99
+                  default: []
+                gift_boxes:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/GiftBoxRequest'
+                  maxItems: 3
+                  default: []
+                  description: Подарочные наборы
+                promo_code:
+                  type: string
+                  maxLength: 30
+                  description: Промокод. Регистр и пробелы по краям не важны
+      responses:
+        '200':
+          description: Расчёт. Нехватка товара и неподходящий промокод это не ошибки, они описаны в ответе
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: Запрос не прошёл проверку
+                  details: {}
   /api/orders:
     post:
       operationId: createOrder
@@ -150,16 +289,35 @@ paths:
                   message: Товар не найден
                   details: {}
         '409':
-          description: Товара не хватает
+          description: 'out_of_stock: товара не хватает, details содержит product_id и available. promo_code_rejected:
+            промокод не подошёл, в details.reason причина. price_changed: сумма изменилась, новая в details.amount'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-              example:
-                error:
-                  code: out_of_stock
-                  message: Товара не хватает
-                  details: {}
+              examples:
+                out_of_stock:
+                  value:
+                    error:
+                      code: out_of_stock
+                      message: Недостаточно товара
+                      details:
+                        product_id: 3
+                        available: 1
+                promo_code_rejected:
+                  value:
+                    error:
+                      code: promo_code_rejected
+                      message: Промокод не подошёл
+                      details:
+                        reason: exhausted
+                price_changed:
+                  value:
+                    error:
+                      code: price_changed
+                      message: Сумма заказа изменилась
+                      details:
+                        amount: 51800
         '422':
           description: Запрос не прошёл проверку (validation_error) или ключ повторён с другим телом (idempotency_key_reused)
           content:
@@ -403,6 +561,7 @@ components:
         - id
         - name
         - description
+        - kind
         - volume_ml
         - price
         - currency
@@ -419,6 +578,14 @@ components:
             - FatCoconut Classic
         description:
           type: string
+        kind:
+          type: string
+          enum:
+            - pure
+            - fruit
+            - sparkling
+            - dessert
+          description: Чистая вода, с соком, газированная, десертная
         volume_ml:
           type: integer
           minimum: 1
@@ -443,6 +610,7 @@ components:
       required:
         - items
         - total
+        - price_range
       properties:
         items:
           type: array
@@ -451,14 +619,31 @@ components:
         total:
           type: integer
           minimum: 0
+        price_range:
+          type:
+            - object
+            - 'null'
+          required:
+            - min
+            - max
+          properties:
+            min:
+              type: integer
+              minimum: 0
+              description: Сумма в копейках
+            max:
+              type: integer
+              minimum: 0
+              description: Сумма в копейках
+          description: Самая низкая и самая высокая цена среди подходящих товаров без учёта min_price
+            и max_price. null, если товаров нет
     CreateOrder:
       type: object
-      required:
-        - items
+      required: []
       properties:
         items:
           type: array
-          minItems: 1
+          minItems: 0
           maxItems: 20
           description: product_id не повторяются
           items:
@@ -473,6 +658,23 @@ components:
                 type: integer
                 minimum: 1
                 maximum: 99
+          default: []
+        gift_boxes:
+          type: array
+          items:
+            $ref: '#/components/schemas/GiftBoxRequest'
+          maxItems: 3
+          default: []
+          description: Подарочные наборы
+        promo_code:
+          type: string
+          maxLength: 30
+          description: Промокод. Регистр и пробелы по краям не важны
+        expected_amount:
+          type: integer
+          minimum: 0
+          description: Сумма, которую видел покупатель. Если она уже другая, заказ не создаётся
+      description: Нужен хотя бы один товар или набор
     OrderItem:
       type: object
       required:
@@ -508,6 +710,10 @@ components:
         - id
         - status
         - items
+        - gift_boxes
+        - subtotal
+        - discount_amount
+        - promo_code
         - amount
         - refunded_amount
         - currency
@@ -523,10 +729,26 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OrderItem'
+        gift_boxes:
+          type: array
+          items:
+            $ref: '#/components/schemas/GiftBox'
+        subtotal:
+          type: integer
+          minimum: 0
+          description: Сумма до скидки, в копейках
+        discount_amount:
+          type: integer
+          minimum: 0
+          description: Скидка, в копейках
+        promo_code:
+          type:
+            - string
+            - 'null'
         amount:
           type: integer
           minimum: 0
-          description: Сумма в копейках
+          description: 'К оплате, в копейках: subtotal минус discount_amount'
         refunded_amount:
           type: integer
           minimum: 0
@@ -572,6 +794,169 @@ components:
               type: string
             details:
               type: object
+    GiftBoxRequest:
+      type: object
+      required:
+        - size
+        - product_ids
+      properties:
+        size:
+          type: integer
+          enum:
+            - 4
+            - 6
+        product_ids:
+          type: array
+          items:
+            type: integer
+          minItems: 4
+          maxItems: 6
+          description: Бутылка для каждой ячейки по порядку. Ровно size штук, можно повторять
+        message:
+          type: string
+          maxLength: 200
+          default: ''
+          description: Открытка. Длина считается в символах
+    GiftBox:
+      type: object
+      required:
+        - size
+        - price
+        - message
+        - items
+      properties:
+        size:
+          type: integer
+        price:
+          type: integer
+          minimum: 0
+          description: Цена коробки без напитков, в копейках
+        message:
+          type: string
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              - product_id
+              - name
+              - price
+            properties:
+              product_id:
+                type: integer
+              name:
+                type: string
+              price:
+                type: integer
+                minimum: 0
+                description: Сумма в копейках
+    Quote:
+      type: object
+      required:
+        - items
+        - gift_boxes
+        - shortages
+        - promo
+        - subtotal
+        - discount_amount
+        - amount
+        - currency
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              - product
+              - quantity
+            properties:
+              product:
+                $ref: '#/components/schemas/Product'
+              quantity:
+                type: integer
+        gift_boxes:
+          type: array
+          items:
+            type: object
+            required:
+              - size
+              - price
+              - message
+              - products
+            properties:
+              size:
+                type: integer
+              price:
+                type: integer
+                minimum: 0
+                description: Сумма в копейках
+              message:
+                type: string
+              products:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Product'
+        shortages:
+          type: array
+          items:
+            type: object
+            required:
+              - product_id
+              - available
+            properties:
+              product_id:
+                type: integer
+              available:
+                type: integer
+          description: Чего не хватает с учётом товаров и наборов вместе
+        promo:
+          type:
+            - object
+            - 'null'
+          required:
+            - code
+            - applied
+            - reason
+            - min_amount
+          properties:
+            code:
+              type: string
+            applied:
+              type: boolean
+            reason:
+              type:
+                - string
+                - 'null'
+              enum:
+                - unknown
+                - expired
+                - exhausted
+                - already_used
+                - min_amount
+                - null
+              description: 'unknown: такого кода нет или он ещё не действует. exhausted: закончились применения.
+                already_used: этот покупатель уже применял код. min_amount: сумма меньше нужной'
+            min_amount:
+              type:
+                - integer
+                - 'null'
+              description: Нужная сумма, если reason равен min_amount
+        subtotal:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        discount_amount:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        amount:
+          type: integer
+          minimum: 0
+          description: Сумма в копейках
+        currency:
+          type: string
+          enum:
+            - RUB
   securitySchemes:
     bearerAuth:
       type: http

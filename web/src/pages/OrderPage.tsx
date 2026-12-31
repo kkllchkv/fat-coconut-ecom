@@ -105,6 +105,22 @@ export function OrderPage() {
                 <span className="line-sum">{money(item.price * item.quantity)}</span>
               </li>
             ))}
+            {order.gift_boxes.map((box, i) => (
+              <li key={i} data-testid="order-box">
+                <div className="line-name">
+                  {t.gift.name(box.size)}
+                  <p className="muted">{box.items.map((item) => item.name.replace('FatCoconut ', '')).join(', ')}</p>
+                  {box.message && <p className="card-text">«{box.message}»</p>}
+                </div>
+                <span className="line-sum">{money(box.items.reduce((sum, item) => sum + item.price, box.price))}</span>
+              </li>
+            ))}
+            {order.discount_amount > 0 && (
+              <li className="discount" data-testid="order-discount">
+                <span className="line-name">{t.promo.applied(order.promo_code ?? '')}</span>
+                <span className="line-sum">−{money(order.discount_amount)}</span>
+              </li>
+            )}
           </ul>
           <p className="total">{t.common.total} <strong data-testid="order-total">{money(order.amount)}</strong></p>
           {payment && payment.refunds.length > 0 && <Refunds payment={payment} />}

@@ -1,11 +1,12 @@
 import { useEffect, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { logout } from './api'
-import { clearCart, useCart } from './cart'
+import { bottleCount, clearCart, useCart } from './cart'
 import { useI18n } from './i18n'
 import { AuthPage } from './pages/AuthPage'
 import { CartPage } from './pages/CartPage'
 import { CatalogPage } from './pages/CatalogPage'
+import { GiftPage } from './pages/GiftPage'
 import { OrderPage } from './pages/OrderPage'
 import { OrdersPage } from './pages/OrdersPage'
 import { useSession } from './session'
@@ -23,6 +24,8 @@ export function App() {
       <main>
         <Routes>
           <Route path="/" element={<CatalogPage />} />
+          <Route path="/gift" element={<GiftPage key="new" />} />
+          <Route path="/gift/:index" element={<GiftPage key="edit" />} />
           <Route path="/cart" element={<CartPage />} />
           <Route path="/login" element={<AuthPage key="login" mode="login" />} />
           <Route path="/register" element={<AuthPage key="register" mode="register" />} />
@@ -40,7 +43,7 @@ function Header() {
   const { t } = useI18n()
   const { user, loading, setUser } = useSession()
   const navigate = useNavigate()
-  const count = Object.values(useCart()).reduce((sum, n) => sum + n, 0)
+  const count = bottleCount(useCart())
 
   async function leave() {
     // Даже если связи нет, на этом экране покупатель выходит.
@@ -55,6 +58,7 @@ function Header() {
       <Link to="/" className="logo" data-testid="nav-home">FatCoconut</Link>
       <nav aria-label={t.nav.menu}>
         {user && <NavLink to="/orders" data-testid="nav-orders">{t.nav.orders}</NavLink>}
+        <NavLink to="/gift" data-testid="nav-gift">{t.nav.gift}</NavLink>
         <NavLink to="/cart" data-testid="nav-cart">
           {t.nav.cart}{count > 0 && <span className="badge" data-testid="cart-count">{count}</span>}
         </NavLink>

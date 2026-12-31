@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,20 +24,68 @@ func New(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
 }
 
-const productColumns = `id, name, description, volume_ml, price, currency, available, image_url`
+const productColumns = `id, name, description, kind, volume_ml, price, currency, available, image_url`
+
+// matches отбирает товары по всем фильтрам, кроме цены. Пустой список слов подходит всем.
+// Слова сравниваются без регистра и диакритики.
+const matches = `
+	(SELECT coalesce(bool_and(unaccent(lower(name || ' ' || description)) LIKE '%' || unaccent(word) || '%'), true)
+	 FROM unnest($1::text[]) AS word)
+	AND (cardinality($2::text[]) = 0 OR kind = ANY($2))
+	AND (NOT $3 OR available > 0)`
+
+const inPriceRange = ` price >= coalesce($4::bigint, 0) AND ($5::bigint IS NULL OR price <= $5) `
+
+var productOrder = map[string]string{
+	"":           `(SELECT coalesce(bool_and(unaccent(lower(name)) LIKE '%' || unaccent(word) || '%'), true) FROM unnest($1::text[]) AS word) DESC, id`,
+	"price_asc":  `price, id`,
+	"price_desc": `price DESC, id`,
+	"name":       `name, id`,
+}
 
 func (r *Repository) Products(ctx context.Context, f service.ProductFilter) (service.ProductPage, error) {
 	var page service.ProductPage
-	if err := r.db.QueryRow(ctx, `SELECT count(*) FROM products`).Scan(&page.Total); err != nil {
+	words := make([]string, len(f.Words))
+	for i, word := range f.Words {
+		words[i] = likeEscaper.Replace(strings.ToLower(word))
+	}
+	filters := []any{words, append([]string{}, f.Kinds...), f.InStock, f.MinPrice, f.MaxPrice}
+	var low, high *int64
+	if err := r.db.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE `+inPriceRange+`), min(price), max(price)
+		FROM products WHERE `+matches, filters...).Scan(&page.Total, &low, &high); err != nil {
 		return page, err
 	}
-	rows, err := r.db.Query(ctx, `SELECT `+productColumns+` FROM products ORDER BY id LIMIT $1 OFFSET $2`, f.Limit, f.Offset)
+	if low != nil {
+		page.Prices = &service.PriceRange{Min: *low, Max: *high}
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT `+productColumns+` FROM products WHERE `+matches+` AND `+inPriceRange+`
+		ORDER BY `+productOrder[f.Sort]+` LIMIT $6 OFFSET $7`, append(filters, f.Limit, f.Offset)...)
 	if err != nil {
 		return page, err
 	}
-	page.Items, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (service.Product, error) { return scanProduct(row) })
+	page.Items, err = pgx.CollectRows(rows, collectProduct)
 	return page, err
 }
+
+// likeEscaper: % и _ в запросе покупателя это обычные символы, а не шаблон.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func (r *Repository) ProductsByID(ctx context.Context, ids []int) (map[int]service.Product, error) {
+	rows, err := r.db.Query(ctx, `SELECT `+productColumns+` FROM products WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	products, err := pgx.CollectRows(rows, collectProduct)
+	byID := make(map[int]service.Product, len(products))
+	for _, p := range products {
+		byID[p.ID] = p
+	}
+	return byID, err
+}
+
+func collectProduct(row pgx.CollectableRow) (service.Product, error) { return scanProduct(row) }
 
 func (r *Repository) Product(ctx context.Context, id int) (service.Product, error) {
 	p, err := scanProduct(r.db.QueryRow(ctx, `SELECT `+productColumns+` FROM products WHERE id = $1`, id))
@@ -48,7 +97,7 @@ func (r *Repository) Product(ctx context.Context, id int) (service.Product, erro
 
 func scanProduct(row pgx.Row) (service.Product, error) {
 	var p service.Product
-	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.VolumeML, &p.Price, &p.Currency, &p.Available, &p.ImageURL)
+	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.Kind, &p.VolumeML, &p.Price, &p.Currency, &p.Available, &p.ImageURL)
 	return p, err
 }
 
@@ -79,28 +128,42 @@ func (r *Repository) CreateOrder(ctx context.Context, in service.NewOrder) (serv
 			return err
 		}
 
-		items, amount, currency, err := reserve(ctx, tx, in.Items)
+		bottles, currency, err := reserve(ctx, tx, in.Cart.Bottles())
 		if err != nil {
 			return err
 		}
-		order = service.Order{UserID: in.UserID, Items: items, Amount: amount, Currency: currency}
+		order = priceOrder(in, bottles)
+		order.Currency = currency
+		if in.Cart.PromoCode != "" {
+			order.PromoCode = &in.Cart.PromoCode
+			if order.Discount, err = takePromo(ctx, tx, in.Cart.PromoCode, in.UserID, order.Subtotal); err != nil {
+				return err
+			}
+		}
+		order.Amount = order.Subtotal - order.Discount
+		if want := in.Cart.ExpectedAmount; want != nil && *want != order.Amount {
+			return service.PriceChangedError{Amount: order.Amount} // резерв отменится вместе с транзакцией
+		}
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO orders (user_id, amount, currency, idempotency_key, request_hash)
-			VALUES ($1, $2, $3, $4, $5)
+			INSERT INTO orders (user_id, subtotal, discount_amount, promo_code, amount, currency, idempotency_key, request_hash)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			RETURNING id::text, status, created_at, updated_at`,
-			in.UserID, amount, currency, in.IdempotencyKey, in.RequestHash,
+			in.UserID, order.Subtotal, order.Discount, order.PromoCode, order.Amount, currency, in.IdempotencyKey, in.RequestHash,
 		).Scan(&order.ID, &order.Status, &order.CreatedAt, &order.UpdatedAt); err != nil {
 			return err
 		}
-		for _, item := range items {
+		for _, item := range order.Items {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO order_items (order_id, product_id, name, quantity, price)
 				VALUES ($1, $2, $3, $4, $5)`, order.ID, item.ProductID, item.Name, item.Quantity, item.Price); err != nil {
 				return err
 			}
 		}
+		if err := saveGiftBoxes(ctx, tx, order.ID, order.GiftBoxes); err != nil {
+			return err
+		}
 		created = true
-		return saveOrderCreated(ctx, tx, order)
+		return saveOrderCreated(ctx, tx, order, bottles)
 	})
 	if err != nil {
 		return service.Order{}, false, err
@@ -108,11 +171,36 @@ func (r *Repository) CreateOrder(ctx context.Context, in service.NewOrder) (serv
 	return order, created, nil
 }
 
+// priceOrder раскладывает зарезервированные бутылки по товарам и наборам и считает сумму до скидки.
+func priceOrder(in service.NewOrder, bottles []service.OrderItem) service.Order {
+	byID := map[int]service.OrderItem{}
+	for _, b := range bottles {
+		byID[b.ProductID] = b
+	}
+	order := service.Order{UserID: in.UserID}
+	for _, want := range in.Cart.Items {
+		item := byID[want.ProductID]
+		item.Quantity = want.Quantity
+		order.Items = append(order.Items, item)
+		order.Subtotal += item.Price * int64(item.Quantity)
+	}
+	for _, want := range in.Cart.GiftBoxes {
+		box := service.GiftBox{Size: want.Size, Price: service.BoxPrice(want.Size), Message: want.Message}
+		order.Subtotal += box.Price
+		for _, id := range want.ProductIDs {
+			bottle := byID[id]
+			box.Items = append(box.Items, service.GiftBoxItem{ProductID: id, Name: bottle.Name, Price: bottle.Price})
+			order.Subtotal += bottle.Price
+		}
+		order.GiftBoxes = append(order.GiftBoxes, box)
+	}
+	return order
+}
+
 // reserve уменьшает остатки. Условие available >= $2 не даёт продать больше, чем есть,
 // даже если два покупателя заказывают последний товар одновременно.
-func reserve(ctx context.Context, tx pgx.Tx, requested []service.RequestedItem) ([]service.OrderItem, int64, string, error) {
+func reserve(ctx context.Context, tx pgx.Tx, requested []service.RequestedItem) ([]service.OrderItem, string, error) {
 	var items []service.OrderItem
-	var amount int64
 	var currency string
 	for _, want := range requested {
 		item := service.OrderItem{ProductID: want.ProductID, Quantity: want.Quantity}
@@ -121,15 +209,14 @@ func reserve(ctx context.Context, tx pgx.Tx, requested []service.RequestedItem) 
 			WHERE id = $1 AND available >= $2
 			RETURNING name, price, currency`, want.ProductID, want.Quantity).Scan(&item.Name, &item.Price, &currency)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, 0, "", missingOrOutOfStock(ctx, tx, want.ProductID)
+			return nil, "", missingOrOutOfStock(ctx, tx, want.ProductID)
 		}
 		if err != nil {
-			return nil, 0, "", err
+			return nil, "", err
 		}
 		items = append(items, item)
-		amount += item.Price * int64(item.Quantity)
 	}
-	return items, amount, currency, nil
+	return items, currency, nil
 }
 
 func missingOrOutOfStock(ctx context.Context, tx pgx.Tx, productID int) error {
@@ -144,11 +231,14 @@ func missingOrOutOfStock(ctx context.Context, tx pgx.Tx, productID int) error {
 	return service.OutOfStockError{ProductID: productID, Available: available}
 }
 
-func saveOrderCreated(ctx context.Context, tx pgx.Tx, order service.Order) error {
+func saveOrderCreated(ctx context.Context, tx pgx.Tx, order service.Order, bottles []service.OrderItem) error {
 	data := events.OrderCreatedData{
-		OrderID: order.ID, UserID: order.UserID, Amount: order.Amount, Currency: order.Currency,
+		OrderID: order.ID, UserID: order.UserID, Amount: order.Amount, Currency: order.Currency, DiscountAmount: order.Discount,
 	}
-	for _, i := range order.Items {
+	for _, box := range order.GiftBoxes {
+		data.GiftBoxesAmount += box.Price
+	}
+	for _, i := range bottles {
 		data.Items = append(data.Items, events.OrderItem{ProductID: i.ProductID, Quantity: i.Quantity, Price: i.Price})
 	}
 	return saveEvent(ctx, tx, events.OrderCreated, order.ID, data)
@@ -174,7 +264,7 @@ func saveEvent(ctx context.Context, tx pgx.Tx, eventType, orderID string, data a
 	return err
 }
 
-const orderColumns = `id::text, user_id::text, status, amount, refunded_amount, currency, created_at, updated_at`
+const orderColumns = `id::text, user_id::text, status, subtotal, discount_amount, promo_code, amount, refunded_amount, currency, created_at, updated_at`
 
 func (r *Repository) Orders(ctx context.Context, userID string, limit, offset int) ([]service.Order, int, error) {
 	var total int
@@ -221,7 +311,7 @@ func orderByID(ctx context.Context, db querier, userID, orderID string) (service
 
 func scanOrder(row pgx.Row) (service.Order, error) {
 	var o service.Order
-	err := row.Scan(&o.ID, &o.UserID, &o.Status, &o.Amount, &o.Refunded, &o.Currency, &o.CreatedAt, &o.UpdatedAt)
+	err := row.Scan(&o.ID, &o.UserID, &o.Status, &o.Subtotal, &o.Discount, &o.PromoCode, &o.Amount, &o.Refunded, &o.Currency, &o.CreatedAt, &o.UpdatedAt)
 	return o, err
 }
 
@@ -248,7 +338,10 @@ func loadItems(ctx context.Context, db querier, orders []service.Order) error {
 		i := index[orderID]
 		orders[i].Items = append(orders[i].Items, item)
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return loadGiftBoxes(ctx, db, orders, index, ids)
 }
 
 // ApplyPayment записывает итог оплаты. Номер события и новый статус сохраняются вместе,
@@ -274,23 +367,30 @@ func (r *Repository) ApplyPayment(ctx context.Context, p service.PaymentResult) 
 		if p.Paid {
 			return nil
 		}
-		return returnStock(ctx, tx, p.OrderID)
+		return release(ctx, tx, p.OrderID)
 	})
 	return applied && err == nil, err
 }
 
-// returnStock возвращает резерв заказа. Товары блокируются по возрастанию id,
-// в том же порядке, что и в reserve.
-func returnStock(ctx context.Context, tx pgx.Tx, orderID string) error {
-	_, err := tx.Exec(ctx, `
-		WITH locked AS (
-			SELECT p.id, i.quantity FROM products p
-			JOIN order_items i ON i.product_id = p.id
-			WHERE i.order_id = $1 ORDER BY p.id FOR UPDATE OF p
+// release возвращает на склад бутылки заказа, в том числе из наборов, и освобождает промокод.
+// Товары блокируются по возрастанию id, в том же порядке, что и в reserve.
+func release(ctx context.Context, tx pgx.Tx, orderID string) error {
+	if _, err := tx.Exec(ctx, `
+		WITH bottles AS (
+			SELECT product_id, sum(quantity) AS quantity FROM (
+				SELECT product_id, quantity FROM order_items WHERE order_id = $1
+				UNION ALL
+				SELECT i.product_id, 1 FROM gift_box_items i JOIN gift_boxes b ON b.id = i.box_id WHERE b.order_id = $1
+			) AS every_bottle GROUP BY product_id
+		), locked AS (
+			SELECT p.id, bottles.quantity FROM products p
+			JOIN bottles ON bottles.product_id = p.id ORDER BY p.id FOR UPDATE OF p
 		)
 		UPDATE products SET available = available + locked.quantity
-		FROM locked WHERE products.id = locked.id`, orderID)
-	return err
+		FROM locked WHERE products.id = locked.id`, orderID); err != nil {
+		return err
+	}
+	return releasePromo(ctx, tx, orderID)
 }
 
 // CancelOrder спорит за заказ с ApplyPayment: кто первым сменит PENDING_PAYMENT, тот и прав.
@@ -312,7 +412,7 @@ func (r *Repository) CancelOrder(ctx context.Context, userID, orderID string) (s
 			}
 			return service.ErrNotCancellable
 		}
-		if err := returnStock(ctx, tx, orderID); err != nil {
+		if err := release(ctx, tx, orderID); err != nil {
 			return err
 		}
 		return saveEvent(ctx, tx, events.OrderCancelled, orderID, events.OrderCancelledData{OrderID: orderID, UserID: userID})

@@ -35,7 +35,10 @@ type OrderCreatedData struct {
 	UserID   string      `json:"user_id"`
 	Amount   int64       `json:"amount"`
 	Currency string      `json:"currency"`
-	Items    []OrderItem `json:"items"`
+	Items    []OrderItem `json:"items"` // все бутылки, в том числе из наборов
+
+	GiftBoxesAmount int64 `json:"gift_boxes_amount"`
+	DiscountAmount  int64 `json:"discount_amount"`
 }
 
 type OrderItem struct {

@@ -45,6 +45,8 @@ func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/products", h.listProducts)
 	mux.HandleFunc("GET /api/products/{id}", h.getProduct)
+	mux.HandleFunc("GET /api/gift-boxes", h.listGiftBoxes)
+	mux.HandleFunc("POST /api/cart/quote", h.quoteCart)
 	mux.HandleFunc("POST /api/orders", h.withUser(h.createOrder))
 	mux.HandleFunc("GET /api/orders", h.withUser(h.listOrders))
 	mux.HandleFunc("GET /api/orders/{id}", h.withUser(h.getOrder))
@@ -59,6 +61,7 @@ type productResponse struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Kind        string `json:"kind"`
 	VolumeML    int    `json:"volume_ml"`
 	Price       int64  `json:"price"`
 	Currency    string `json:"currency"`
@@ -70,6 +73,10 @@ type orderResponse struct {
 	ID        string              `json:"id"`
 	Status    service.Status      `json:"status"`
 	Items     []orderItemResponse `json:"items"`
+	GiftBoxes []giftBoxResponse   `json:"gift_boxes"`
+	Subtotal  int64               `json:"subtotal"`
+	Discount  int64               `json:"discount_amount"`
+	PromoCode *string             `json:"promo_code"`
 	Amount    int64               `json:"amount"`
 	Refunded  int64               `json:"refunded_amount"`
 	Currency  string              `json:"currency"`
@@ -84,25 +91,52 @@ type orderItemResponse struct {
 	Price     int64  `json:"price"`
 }
 
+type giftBoxResponse struct {
+	Size    int               `json:"size"`
+	Price   int64             `json:"price"`
+	Message string            `json:"message"`
+	Items   []giftBoxItemJSON `json:"items"`
+}
+
+type giftBoxItemJSON struct {
+	ProductID int    `json:"product_id"`
+	Name      string `json:"name"`
+	Price     int64  `json:"price"`
+}
+
 // page это страница любого списка: товаров или заказов.
 type page[T any] struct {
 	Items []T `json:"items"`
 	Total int `json:"total"`
 }
 
+type productPage struct {
+	page[productResponse]
+	PriceRange *priceRange `json:"price_range"`
+}
+
+type priceRange struct {
+	Min int64 `json:"min"`
+	Max int64 `json:"max"`
+}
+
 func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
-	limit, offset, err := pagination(r)
+	filter, err := productFilter(r)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
-	products, err := h.svc.Products(r.Context(), service.ProductFilter{Limit: limit, Offset: offset})
+	products, err := h.svc.Products(r.Context(), filter)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
 	}
 	w.Header().Set("X-Cache", string(products.Source))
-	writeJSON(w, http.StatusOK, page[productResponse]{Items: convert(products.Items, toProductResponse), Total: products.Total})
+	out := productPage{page: page[productResponse]{Items: convert(products.Items, toProductResponse), Total: products.Total}}
+	if products.Prices != nil {
+		out.PriceRange = &priceRange{Min: products.Prices.Min, Max: products.Prices.Max}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (h *Handler) getProduct(w http.ResponseWriter, r *http.Request) {
@@ -126,19 +160,15 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request, userID str
 		writeServiceError(w, r, service.ValidationError{Field: "Idempotency-Key", Reason: "нужен заголовок с UUID"})
 		return
 	}
-	var in struct {
-		Items []service.RequestedItem `json:"items"`
-	}
-	if !readJSON(w, r, &in) {
+	var cart service.Cart
+	if !readJSON(w, r, &cart) {
 		return
 	}
-	for _, item := range in.Items {
-		if item.ProductID != int(int32(item.ProductID)) {
-			writeServiceError(w, r, service.ErrProductNotFound)
-			return
-		}
+	if !validIDs(cart) {
+		writeServiceError(w, r, service.ErrProductNotFound)
+		return
 	}
-	order, created, err := h.svc.CreateOrder(r.Context(), userID, key, in.Items)
+	order, created, err := h.svc.CreateOrder(r.Context(), userID, key, cart)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return
@@ -238,7 +268,7 @@ func intParam(r *http.Request, name string, fallback, low, high int) (int, error
 
 func toProductResponse(p service.Product) productResponse {
 	return productResponse{
-		ID: p.ID, Name: p.Name, Description: p.Description, VolumeML: p.VolumeML, Price: p.Price,
+		ID: p.ID, Name: p.Name, Description: p.Description, Kind: p.Kind, VolumeML: p.VolumeML, Price: p.Price,
 		Currency: p.Currency, Available: p.Available, ImageURL: p.ImageURL,
 	}
 }
@@ -247,6 +277,13 @@ func toOrderResponse(o service.Order) orderResponse {
 	return orderResponse{
 		ID: o.ID, Status: o.Status, Amount: o.Amount, Refunded: o.Refunded, Currency: o.Currency,
 		CreatedAt: o.CreatedAt.UTC(), UpdatedAt: o.UpdatedAt.UTC(),
+		Subtotal: o.Subtotal, Discount: o.Discount, PromoCode: o.PromoCode,
+		GiftBoxes: convert(o.GiftBoxes, func(b service.GiftBox) giftBoxResponse {
+			return giftBoxResponse{
+				Size: b.Size, Price: b.Price, Message: b.Message,
+				Items: convert(b.Items, func(i service.GiftBoxItem) giftBoxItemJSON { return giftBoxItemJSON(i) }),
+			}
+		}),
 		Items: convert(o.Items, func(i service.OrderItem) orderItemResponse { return orderItemResponse(i) }),
 	}
 }
@@ -264,6 +301,8 @@ func convert[A, B any](in []A, f func(A) B) []B {
 func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid service.ValidationError
 	var outOfStock service.OutOfStockError
+	var promo service.PromoError
+	var priceChanged service.PriceChangedError
 	switch {
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "Запрос не прошёл проверку",
@@ -271,6 +310,14 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &outOfStock):
 		writeError(w, http.StatusConflict, "out_of_stock", "Недостаточно товара",
 			map[string]any{"product_id": outOfStock.ProductID, "available": outOfStock.Available})
+	case errors.As(err, &promo):
+		details := map[string]any{"reason": promo.Reason}
+		if promo.Reason == service.PromoMinAmount {
+			details["min_amount"] = promo.MinAmount
+		}
+		writeError(w, http.StatusConflict, "promo_code_rejected", "Промокод не подошёл", details)
+	case errors.As(err, &priceChanged):
+		writeError(w, http.StatusConflict, "price_changed", "Сумма заказа изменилась", map[string]any{"amount": priceChanged.Amount})
 	case errors.Is(err, service.ErrKeyReused):
 		writeError(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "Этот Idempotency-Key уже использован с другим заказом", nil)
 	case errors.Is(err, service.ErrProductNotFound):

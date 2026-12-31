@@ -6,10 +6,32 @@ export type Product = {
   id: number
   name: string
   description: string
+  kind: 'pure' | 'fruit' | 'sparkling' | 'dessert'
   volume_ml: number
   price: number
   available: number
   image_url: string
+}
+
+export type ProductPage = Page<Product> & { price_range: { min: number; max: number } | null }
+
+export type BoxSize = { size: number; price: number }
+
+export type CartRequest = {
+  items: { product_id: number; quantity: number }[]
+  gift_boxes: { size: number; product_ids: number[]; message: string }[]
+  promo_code: string
+  expected_amount?: number
+}
+
+export type Quote = {
+  items: { product: Product; quantity: number }[]
+  gift_boxes: { size: number; price: number; message: string; products: Product[] }[]
+  shortages: { product_id: number; available: number }[]
+  promo: { code: string; applied: boolean; reason: string | null; min_amount: number | null } | null
+  subtotal: number
+  discount_amount: number
+  amount: number
 }
 
 export type OrderStatus =
@@ -19,6 +41,10 @@ export type Order = {
   id: string
   status: OrderStatus
   items: { product_id: number; name: string; quantity: number; price: number }[]
+  gift_boxes: { size: number; price: number; message: string; items: { product_id: number; name: string; price: number }[] }[]
+  subtotal: number
+  discount_amount: number
+  promo_code: string | null
   amount: number
   refunded_amount: number
   created_at: string
@@ -67,7 +93,7 @@ export function whenSessionLost(callback: () => void) {
   onSessionLost = callback
 }
 
-async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal) {
   let response: Response
   try {
     response = await fetch(path, {
@@ -78,6 +104,7 @@ async function send(method: string, path: string, body?: unknown, headers: Recor
         ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     })
   } catch {
     throw new ApiError(0, 'network_error')
@@ -151,10 +178,18 @@ export async function logout() {
   accessToken = null
 }
 
-export const getProducts = (): Promise<Page<Product>> => send('GET', '/api/products?limit=100')
+export const getProducts = (query: string, signal?: AbortSignal): Promise<ProductPage> =>
+  send('GET', `/api/products?${query}`, undefined, {}, signal)
 
-export const createOrder = (items: { product_id: number; quantity: number }[], key: string): Promise<Order> =>
-  sendAsUser('POST', '/api/orders', { items }, { 'Idempotency-Key': key })
+export const getProduct = (id: string): Promise<Product> => send('GET', `/api/products/${encodeURIComponent(id)}`)
+
+export const getBoxSizes = (): Promise<{ items: BoxSize[] }> => send('GET', '/api/gift-boxes')
+
+export const quoteCart = (cart: CartRequest, signal: AbortSignal): Promise<Quote> =>
+  send('POST', '/api/cart/quote', cart, {}, signal)
+
+export const createOrder = (cart: CartRequest, key: string): Promise<Order> =>
+  sendAsUser('POST', '/api/orders', cart, { 'Idempotency-Key': key })
 
 export const getOrders = (offset: number): Promise<Page<Order>> =>
   sendAsUser('GET', `/api/orders?limit=20&offset=${offset}`)
