@@ -2,7 +2,10 @@
 //
 //	auth          запустить HTTP-сервер
 //	auth migrate  применить миграции и завершиться
-//	auth make-admin buyer@example.com  дать пользователю роль администратора
+//	auth make-admin buyer@example.com    дать пользователю роль администратора
+//	auth make-courier rider@example.com  дать пользователю роль курьера
+//
+// Если задана COURIER_PASSWORD, make-courier сначала создаст аккаунт: так появляется тестовый курьер.
 package main
 
 import (
@@ -28,18 +31,23 @@ import (
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/service"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/store"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/token"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/tracing"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/migrations"
 )
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "auth"))
+	flush := tracing.Setup("auth")
 
 	// Docker при остановке присылает SIGTERM. Тогда ctx отменяется, и сервис завершается аккуратно.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, os.Args[1:]); err != nil {
+	err := run(ctx, os.Args[1:])
+	if err != nil {
 		slog.Error("сервис остановлен с ошибкой", "error", err)
+	}
+	flush()
+	if err != nil {
 		os.Exit(1)
 	}
 }
@@ -54,23 +62,31 @@ func run(ctx context.Context, args []string) error {
 		case args[0] == "migrate":
 			return migrations.Up(ctx, databaseURL)
 		case args[0] == "make-admin" && len(args) == 2:
-			return makeAdmin(ctx, databaseURL, args[1])
+			return setRole(ctx, databaseURL, args[1], service.RoleAdmin, "")
+		case args[0] == "make-courier" && len(args) == 2:
+			return setRole(ctx, databaseURL, args[1], service.RoleCourier, os.Getenv("COURIER_PASSWORD"))
 		}
 		return fmt.Errorf("неизвестная команда %q", args)
 	}
 	return serve(ctx)
 }
 
-func makeAdmin(ctx context.Context, databaseURL, email string) error {
+func setRole(ctx context.Context, databaseURL, email, role, password string) error {
 	db, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
 		return fmt.Errorf("подключение к базе: %w", err)
 	}
 	defer db.Close()
-	if err := service.New(repository.New(db), nil, nil, service.Config{}).MakeAdmin(ctx, email); err != nil {
+	svc := service.New(repository.New(db), nil, nil, service.Config{})
+	if password != "" {
+		if _, err := svc.Register(ctx, email, password, "en"); err != nil && !errors.Is(err, service.ErrEmailTaken) {
+			return fmt.Errorf("%s: %w", email, err)
+		}
+	}
+	if err := svc.SetRole(ctx, email, role); err != nil {
 		return fmt.Errorf("%s: %w", email, err)
 	}
-	slog.Info("роль администратора выдана", "email", email)
+	slog.Info("роль выдана", "email", email, "role", role)
 	return nil
 }
 

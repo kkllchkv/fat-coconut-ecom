@@ -1,0 +1,114 @@
+syntax = "proto3";
+
+// API курьера. Адрес: localhost:50051, без TLS.
+// Токен курьера передаётся в метаданных: authorization: Bearer <access-токен>.
+//
+// Коды ошибок:
+//   UNAUTHENTICATED      токена нет, он неверный или истёк
+//   PERMISSION_DENIED    у пользователя нет роли courier
+//   INVALID_ARGUMENT     неверный запрос
+//   NOT_FOUND            доставки нет или её везёт другой курьер
+//   FAILED_PRECONDITION  действие не подходит к статусу доставки
+// У FAILED_PRECONDITION в деталях лежит google.rpc.ErrorInfo, причина в поле reason:
+//   ALREADY_TAKEN, WRONG_STATUS, DELIVERY_CANCELLED.
+package fatcoconut.courier.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/kkllchkv/fat-coconut-ecom/services/delivery/gen/courierv1;courierv1";
+
+service CourierService {
+  // Доставки, которые можно взять, или доставки этого курьера. Старые слоты первыми, не больше 100.
+  rpc ListDeliveries(ListDeliveriesRequest) returns (ListDeliveriesResponse);
+  // Сначала присылает все свободные доставки, потом каждую новую. Поток закрывает курьер.
+  rpc WatchDeliveries(WatchDeliveriesRequest) returns (stream Delivery);
+  // Взять доставку. Из нескольких курьеров её получает ровно один. Повтор тем же курьером безопасен.
+  rpc TakeDelivery(TakeDeliveryRequest) returns (Delivery);
+  // Выехать к покупателю.
+  rpc StartDelivery(StartDeliveryRequest) returns (Delivery);
+  // Координаты в пути, все точки одного потока относятся к одной доставке.
+  // Если доставку отменили, поток завершается ошибкой DELIVERY_CANCELLED.
+  rpc ReportLocation(stream LocationPoint) returns (ReportLocationResponse);
+  // Отдать заказ.
+  rpc CompleteDelivery(CompleteDeliveryRequest) returns (Delivery);
+  // Отдать не получилось. Покупатель выберет новое время.
+  rpc FailDelivery(FailDeliveryRequest) returns (Delivery);
+}
+
+enum DeliveryStatus {
+  DELIVERY_STATUS_UNSPECIFIED = 0;
+  DELIVERY_STATUS_AWAITING_SLOT = 1; // покупатель ещё не выбрал время
+  DELIVERY_STATUS_SCHEDULED = 2;     // ждёт курьера
+  DELIVERY_STATUS_ASSIGNED = 3;      // курьер забирает заказ
+  DELIVERY_STATUS_ON_THE_WAY = 4;
+  DELIVERY_STATUS_DELIVERED = 5;
+  DELIVERY_STATUS_CANCELLED = 6;     // деньги за заказ вернули целиком
+}
+
+enum FailureReason {
+  FAILURE_REASON_UNSPECIFIED = 0;
+  FAILURE_REASON_NOBODY_HOME = 1;
+  FAILURE_REASON_WRONG_ADDRESS = 2;
+}
+
+// Точка на карте острова: от 0 до 1000 по каждой оси, y растёт вниз. Магазин стоит в (500, 500).
+message Point {
+  int32 x = 1;
+  int32 y = 2;
+}
+
+message Delivery {
+  string id = 1;
+  string order_id = 2;
+  string customer_id = 3;
+  DeliveryStatus status = 4;
+  Point destination = 5;
+  string address = 6;
+  string comment = 7;
+  google.protobuf.Timestamp slot_starts_at = 8;
+  google.protobuf.Timestamp slot_ends_at = 9;
+}
+
+message ListDeliveriesRequest {
+  enum Scope {
+    SCOPE_UNSPECIFIED = 0; // то же, что AVAILABLE
+    SCOPE_AVAILABLE = 1;
+    SCOPE_MINE = 2;        // ASSIGNED и ON_THE_WAY
+  }
+  Scope scope = 1;
+}
+
+message ListDeliveriesResponse {
+  repeated Delivery deliveries = 1;
+}
+
+message WatchDeliveriesRequest {}
+
+message TakeDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message StartDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message CompleteDeliveryRequest {
+  string delivery_id = 1;
+}
+
+message FailDeliveryRequest {
+  string delivery_id = 1;
+  FailureReason reason = 2;
+}
+
+message LocationPoint {
+  string delivery_id = 1;
+  Point point = 2;
+  // Когда курьер был в этой точке. Точка старше последней принятой или из будущего не учитывается.
+  google.protobuf.Timestamp recorded_at = 3;
+}
+
+message ReportLocationResponse {
+  int32 accepted = 1;
+  int32 ignored = 2; // запоздавшие и повторные точки
+}

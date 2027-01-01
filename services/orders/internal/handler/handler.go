@@ -232,7 +232,7 @@ func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := h.ready(ctx); err != nil {
-		slog.Warn("сервис не готов", "error", err)
+		slog.WarnContext(r.Context(), "сервис не готов", "error", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
@@ -366,7 +366,7 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, service.ErrOrderNotFound):
 		writeError(w, http.StatusNotFound, "order_not_found", "Order not found", nil)
 	default:
-		slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
+		slog.ErrorContext(r.Context(), "внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Internal error", nil)
 	}
 }

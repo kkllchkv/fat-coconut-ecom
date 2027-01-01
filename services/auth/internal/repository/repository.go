@@ -14,6 +14,7 @@ import (
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/tracing"
 )
 
 const uniqueViolation = "23505" // код ошибки PostgreSQL для нарушения UNIQUE
@@ -87,7 +88,7 @@ func saveEvent(ctx context.Context, tx pgx.Tx, eventType, userID string, data an
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO outbox (topic, key, payload) VALUES ($1, $2, $3)`, events.UsersTopic, userID, payload)
+	_, err = tx.Exec(ctx, `INSERT INTO outbox (topic, key, payload, trace) VALUES ($1, $2, $3, $4)`, events.UsersTopic, userID, payload, tracing.Carry(ctx))
 	return err
 }
 

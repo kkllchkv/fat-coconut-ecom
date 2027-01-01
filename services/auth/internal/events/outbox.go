@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/twmb/franz-go/pkg/kgo"
+
+	"github.com/kkllchkv/fat-coconut-ecom/services/auth/internal/tracing"
 )
 
 // outboxLock это произвольный номер блокировки: события отправляет только одна копия сервиса.
@@ -38,9 +40,9 @@ func (o *Outbox) Run(ctx context.Context) {
 		}
 		sent, err := o.sendBatch(ctx)
 		if err != nil && ctx.Err() == nil {
-			slog.Error("outbox: события не отправлены, попробуем снова", "error", err)
+			slog.ErrorContext(ctx, "outbox: события не отправлены, попробуем снова", "error", err)
 		} else if sent > 0 {
-			slog.Info("outbox: события отправлены", "count", sent)
+			slog.InfoContext(ctx, "outbox: события отправлены", "count", sent)
 		}
 	}
 }
@@ -58,7 +60,7 @@ func (o *Outbox) sendBatch(ctx context.Context) (int, error) {
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-			SELECT id, topic, key, payload::text FROM outbox
+			SELECT id, topic, key, payload::text, trace FROM outbox
 			WHERE sent_at IS NULL ORDER BY id LIMIT $1`, outboxBatch)
 		if err != nil {
 			return err
@@ -67,13 +69,16 @@ func (o *Outbox) sendBatch(ctx context.Context) (int, error) {
 		var records []*kgo.Record
 		for rows.Next() {
 			var id int64
-			var topic, key, payload string
-			if err := rows.Scan(&id, &topic, &key, &payload); err != nil {
+			var topic, key, payload, trace string
+			if err := rows.Scan(&id, &topic, &key, &payload, &trace); err != nil {
 				rows.Close()
 				return err
 			}
 			ids = append(ids, id)
-			records = append(records, &kgo.Record{Topic: topic, Key: []byte(key), Value: []byte(payload)})
+			records = append(records, &kgo.Record{
+				Topic: topic, Key: []byte(key), Value: []byte(payload),
+				Headers: []kgo.RecordHeader{{Key: tracing.Header, Value: []byte(trace)}},
+			})
 		}
 		if err := rows.Err(); err != nil || len(ids) == 0 {
 			return err

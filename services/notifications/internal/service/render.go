@@ -55,6 +55,24 @@ func texts(kind Kind, language, order, sum string, minutes int) content {
 				Lines:  []string{"Tiền của đơn hàng " + order + " đang được chuyển về thẻ của bạn. Ngân hàng có thể cần vài ngày."},
 				Button: "Xem đơn hàng", Footer: footer,
 			}
+		case DeliveryStarted:
+			return content{
+				Subject: "Đơn hàng " + order + " đang trên đường đến", Heading: "Người giao hàng đã xuất phát",
+				Lines:  []string{"Bạn có thể theo dõi người giao hàng trên bản đồ."},
+				Button: "Mở bản đồ", Footer: footer,
+			}
+		case DeliveryCompleted:
+			return content{
+				Subject: "Đã giao đơn hàng " + order, Heading: "Chúc bạn ngon miệng!",
+				Lines:  []string{"Đơn hàng " + order + " đã được giao. Hãy cho chúng tôi biết bạn thấy đồ uống thế nào."},
+				Button: "Mở đơn hàng", Footer: footer,
+			}
+		case DeliveryFailed:
+			return content{
+				Subject: "Chưa giao được đơn hàng " + order, Heading: "Chúng tôi không gặp được bạn",
+				Lines:  []string{"Người giao hàng đã đến nhưng chưa giao được đơn hàng " + order + ". Hãy chọn thời gian khác, giao lại miễn phí."},
+				Button: "Chọn thời gian", Footer: footer,
+			}
 		}
 		return content{
 			Subject: "Đã thanh toán đơn hàng " + order, Heading: "Cảm ơn bạn! Chúng tôi đã nhận được " + sum,
@@ -79,6 +97,24 @@ func texts(kind Kind, language, order, sum string, minutes int) content {
 			Subject: "Refund for order " + order, Heading: "We have refunded " + sum,
 			Lines:  []string{"The money for order " + order + " is on its way to your card. Your bank may need a few days."},
 			Button: "Open the order", Footer: footer,
+		}
+	case DeliveryStarted:
+		return content{
+			Subject: "Order " + order + " is on its way", Heading: "The courier has set off",
+			Lines:  []string{"You can follow the courier on the map."},
+			Button: "Open the map", Footer: footer,
+		}
+	case DeliveryCompleted:
+		return content{
+			Subject: "Order " + order + " is delivered", Heading: "Enjoy your coconuts!",
+			Lines:  []string{"Order " + order + " is delivered. Tell us how you liked the drinks."},
+			Button: "Open the order", Footer: footer,
+		}
+	case DeliveryFailed:
+		return content{
+			Subject: "We could not deliver order " + order, Heading: "We missed you",
+			Lines:  []string{"The courier came but could not hand over order " + order + ". Choose another time, it is free."},
+			Button: "Choose a time", Footer: footer,
 		}
 	}
 	return content{

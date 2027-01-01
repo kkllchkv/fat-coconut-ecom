@@ -1,0 +1,129 @@
+openapi: 3.1.0
+info:
+  title: FatCoconut test courier
+  version: 1.0.0
+  description: Тестовый курьер. Берёт доставки через gRPC и отвозит их. Сценарий включается для одного покупателя
+    и хранится в памяти
+servers:
+  - url: http://localhost:8086
+security:
+  - controlToken: []
+paths:
+  /control/scenarios/{user_id}:
+    parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getCourierScenario
+      summary: Сценарий покупателя
+      responses:
+        '200':
+          description: Сценарий
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scenario'
+        '401':
+          description: Неверный X-Control-Token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: A correct X-Control-Token is required
+                  details: {}
+        '422':
+          description: Неверный сценарий или user_id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: 'courier: one of auto, off, nobody_home, lost_signal'
+                  details: {}
+    put:
+      operationId: setCourierScenario
+      summary: Включить сценарий
+      description: 'Включайте до того, как доставка назначена: начатую поездку сценарий не меняет.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Scenario'
+      responses:
+        '200':
+          description: Включён
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scenario'
+        '401':
+          description: Неверный X-Control-Token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: A correct X-Control-Token is required
+                  details: {}
+        '422':
+          description: Неверный сценарий или user_id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: 'courier: one of auto, off, nobody_home, lost_signal'
+                  details: {}
+components:
+  securitySchemes:
+    controlToken:
+      type: apiKey
+      in: header
+      name: X-Control-Token
+  schemas:
+    Scenario:
+      type: object
+      required:
+        - courier
+      properties:
+        courier:
+          type: string
+          enum:
+            - auto
+            - 'off'
+            - nobody_home
+            - lost_signal
+          description: auto привозит заказ. off не берёт доставки этого покупателя, их ведёт сам тест. nobody_home
+            доезжает, но отдать некому. lost_signal пропадает на полпути
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Машинный код. В тестах проверяйте его, а не message
+            message:
+              type: string
+            details:
+              type: object

@@ -375,7 +375,8 @@ components:
           enum:
             - customer
             - admin
-          description: Администратора назначает команда auth make-admin, через API это сделать нельзя
+            - courier
+          description: Роль выдают команды auth make-admin и auth make-courier, через API это сделать нельзя
         language:
           $ref: '#/components/schemas/Language'
         created_at:

@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { ApiError, cancelOrder, getOrder, getPayment, retryPayment, watchOrder, type Order, type Payment } from '../api'
+import { ApiError, cancelOrder, getOrder, getPayment, retryPayment, watchOrder, type Order, type OrderStatus, type Payment } from '../api'
+import { DeliverySection } from '../delivery/DeliverySection'
 import { shortId, useI18n } from '../i18n'
 import { StatusLabel } from '../StatusLabel'
 import { Dialog } from '../ui/Dialog'
 import { toast } from '../ui/toasts'
+
+// Доставка появляется после оплаты.
+const WITH_DELIVERY: OrderStatus[] = ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED']
 
 export function OrderPage() {
   const { id = '' } = useParams()
@@ -98,6 +102,7 @@ export function OrderPage() {
             <StatusLabel status={order.status} />
             <StatusDetails order={order} payment={payment} busy={busy} onRetry={() => act(() => retryPayment(payment!.id))} />
           </div>
+          {WITH_DELIVERY.includes(order.status) && <DeliverySection orderId={order.id} />}
           <ul className="lines">
             {order.items.map((item) => (
               <li key={item.product_id} data-testid="order-line">

@@ -7,6 +7,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/tracing"
 )
 
 type Gateway interface {
@@ -42,9 +47,9 @@ type Repository interface {
 	Stuck(ctx context.Context) ([]StuckItem, error)
 
 	// ClaimPayment и ClaimRefund берут одну операцию, которой пора заняться,
-	// и прячут её от других до времени lease.
-	ClaimPayment(ctx context.Context, lease time.Time) (id string, err error)
-	ClaimRefund(ctx context.Context, lease time.Time) (id string, err error)
+	// и прячут её от других до времени lease. trace это путь запроса, из-за которого она появилась.
+	ClaimPayment(ctx context.Context, lease time.Time) (id, trace string, err error)
+	ClaimRefund(ctx context.Context, lease time.Time) (id, trace string, err error)
 
 	FinishedOperations(ctx context.Context, from, to time.Time) ([]Operation, error)
 	Operations(ctx context.Context, ids []string) ([]Operation, error)
@@ -190,25 +195,28 @@ const (
 func (s *Service) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	for range workers {
-		wg.Go(func() { s.work(ctx, "платёж", s.repo.ClaimPayment, s.advancePayment) })
-		wg.Go(func() { s.work(ctx, "возврат", s.repo.ClaimRefund, s.advanceRefund) })
+		wg.Go(func() { s.work(ctx, "advance payment", s.repo.ClaimPayment, s.advancePayment) })
+		wg.Go(func() { s.work(ctx, "advance refund", s.repo.ClaimRefund, s.advanceRefund) })
 	}
 	wg.Wait()
 }
 
-func (s *Service) work(ctx context.Context, what string,
-	claim func(ctx context.Context, lease time.Time) (string, error),
+func (s *Service) work(ctx context.Context, name string,
+	claim func(ctx context.Context, lease time.Time) (id, trace string, err error),
 	advance func(ctx context.Context, id string, lease time.Time) error,
 ) {
 	for ctx.Err() == nil {
 		// Если сервис упадёт посреди работы, операция снова станет доступна после lease.
 		lease := clock().Add(2*s.cfg.GatewayTimeout + 5*time.Second)
-		id, err := claim(ctx, lease)
+		id, carried, err := claim(ctx, lease)
+		ctx := tracing.Continue(ctx, carried)
 		if err == nil && id != "" {
-			err = advance(ctx, id, lease)
+			stepCtx, span := tracing.Start(ctx, name, trace.SpanKindInternal, attribute.String("id", id))
+			err = advance(stepCtx, id, lease)
+			tracing.End(span, err)
 		}
 		if err != nil && ctx.Err() == nil {
-			slog.Error(what+" не обработан, попробуем снова", "id", id, "error", err)
+			slog.ErrorContext(ctx, "операция не обработана, попробуем снова", "step", name, "id", id, "error", err)
 		}
 		if err != nil || id == "" {
 			select {
@@ -253,7 +261,7 @@ func (s *Service) advancePayment(ctx context.Context, id string, lease time.Time
 		session, err = s.gw.Session(ctx, *a.SessionID)
 	}
 	if err != nil {
-		slog.Warn("шлюз не ответил, попробуем снова", "payment_id", id, "attempt_id", a.ID, "error", err)
+		slog.WarnContext(ctx, "шлюз не ответил, попробуем снова", "payment_id", id, "attempt_id", a.ID, "error", err)
 	}
 	_, changeErr := s.change(ctx, ByID(id), func(c *Case) error {
 		c.answer(c.attempt(a.ID), session, err, lease, s.cfg.Timing, clock())
@@ -309,13 +317,13 @@ func (s *Service) advanceRefund(ctx context.Context, id string, _ time.Time) err
 		answer, err = s.gw.CreateRefund(ctx, *r, *c.attempt(r.AttemptID).SessionID)
 	}
 	if errors.Is(err, ErrRefundRejected) {
-		slog.Warn("шлюз отказал в возврате", "refund_id", id)
+		slog.WarnContext(ctx, "шлюз отказал в возврате", "refund_id", id)
 		answer, err = GatewayRefund{Status: RefundFailed}, nil
 	}
 	_, changeErr := s.change(ctx, ByRefund(id), func(c *Case) error {
 		now, r := clock(), c.refund(id)
 		if err != nil {
-			slog.Warn("шлюз не ответил на возврат, попробуем снова", "refund_id", id, "error", err)
+			slog.WarnContext(ctx, "шлюз не ответил на возврат, попробуем снова", "refund_id", id, "error", err)
 			c.postponeRefund(r, now.Add(s.cfg.RetryInterval), s.cfg.Timing, now)
 			return nil
 		}

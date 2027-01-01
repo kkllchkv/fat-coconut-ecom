@@ -16,6 +16,8 @@ export default defineConfig({
       '/api/cart': 'http://localhost:8082',
       '/api/gift-boxes': 'http://localhost:8082',
       '/api/payments': 'http://localhost:8083',
+      '/api/deliveries': { target: 'http://localhost:8085', ws: true },
+      '/api/admin/deliveries': 'http://localhost:8085',
       '^/api/admin/(orders|products|promo-codes)': 'http://localhost:8082',
       '/api/admin/payments': 'http://localhost:8083',
       '/api/admin/letters': 'http://localhost:8084',

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "delivery.completed v1",
+  "description": "Покупатель получил заказ. Незнакомые поля получатель игнорирует",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "version",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Одинаков у дублей, по нему получатель их отсекает"
+    },
+    "event_type": {
+      "const": "delivery.completed"
+    },
+    "version": {
+      "const": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "delivery_id",
+        "order_id",
+        "user_id",
+        "delivered_at"
+      ],
+      "properties": {
+        "delivery_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "delivered_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "UTC"
+        }
+      }
+    }
+  }
+}

@@ -43,12 +43,18 @@ type ValidationError struct {
 
 func (e ValidationError) Error() string { return e.Field + ": " + e.Reason }
 
+// Роли, которые выдаёт команда на сервере. Остальные пользователи это покупатели.
+const (
+	RoleAdmin   = "admin"
+	RoleCourier = "courier"
+)
+
 type User struct {
 	ID           string
 	Email        string
 	PasswordHash string
 	Language     string
-	Role         string // customer или admin
+	Role         string // customer, admin или courier
 	CreatedAt    time.Time
 }
 
@@ -154,7 +160,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 	// Попытку считаем до проверки пароля: иначе сто запросов сразу проверят сто паролей.
 	attempt, resetIn, err := s.store.Hit(ctx, loginCounter(email), s.cfg.LoginWindow)
 	if err != nil {
-		slog.Warn("redis: вход без ограничения попыток", "error", err)
+		slog.WarnContext(ctx, "redis: вход без ограничения попыток", "error", err)
 	} else if attempt > s.cfg.LoginAttempts {
 		return Session{}, TooManyAttemptsError{RetryAfter: resetIn}
 	}
@@ -173,7 +179,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		return Session{}, ErrInvalidCredentials
 	}
 	if err := s.store.Forget(ctx, loginCounter(email)); err != nil {
-		slog.Warn("redis: счётчик попыток не сброшен", "error", err)
+		slog.WarnContext(ctx, "redis: счётчик попыток не сброшен", "error", err)
 	}
 
 	refresh := newSecret()
@@ -288,13 +294,13 @@ func (s *Service) CurrentUser(ctx context.Context, accessToken string) (User, er
 	return user, err
 }
 
-// MakeAdmin назначает администратора. Новая роль попадёт в токен при входе или обновлении.
-func (s *Service) MakeAdmin(ctx context.Context, email string) error {
+// SetRole меняет роль. Она попадёт в токен при входе или обновлении.
+func (s *Service) SetRole(ctx context.Context, email, role string) error {
 	email, err := normalizeEmail(email)
 	if err != nil {
 		return err
 	}
-	return s.repo.SetRole(ctx, email, "admin")
+	return s.repo.SetRole(ctx, email, role)
 }
 
 func (s *Service) newSession(user User, refresh string) (Session, error) {

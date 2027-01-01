@@ -1,0 +1,568 @@
+openapi: 3.1.0
+info:
+  title: FatCoconut delivery
+  version: 1.0.0
+  description: 'Слоты, адрес и доставка заказа. API курьера описан отдельно, в contracts/proto: он работает по gRPC'
+servers:
+  - url: http://localhost:8085
+security:
+  - bearerAuth: []
+paths:
+  /api/deliveries/slots:
+    get:
+      operationId: listSlots
+      summary: Свободное время на сегодня и два следующих дня
+      security: []
+      responses:
+        '200':
+          description: Слоты по два часа с 8 до 20, которые ещё не начались
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - timezone
+                  - items
+                properties:
+                  timezone:
+                    type: string
+                    description: По этому времени работает магазин
+                    examples:
+                      - Asia/Ho_Chi_Minh
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Slot'
+  /api/deliveries:
+    get:
+      operationId: getDelivery
+      summary: Доставка заказа
+      parameters:
+        - name: order_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Доставка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: The token is missing, wrong or expired
+                  details: {}
+        '404':
+          description: Доставки нет, она чужая или заказ ещё не оплачен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: delivery_not_found
+                  message: Delivery not found
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: The request is not valid
+                  details:
+                    field: slot_starts_at
+                    reason: choose one of GET /api/deliveries/slots
+  /api/deliveries/{id}/plan:
+    put:
+      operationId: planDelivery
+      summary: Выбрать или поменять время и адрес
+      description: Можно, пока доставку не взял курьер. Повтор того же запроса второе место не занимает.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Plan'
+      responses:
+        '200':
+          description: Время и адрес сохранены
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: The token is missing, wrong or expired
+                  details: {}
+        '404':
+          description: Доставки нет, она чужая или заказ ещё не оплачен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: delivery_not_found
+                  message: Delivery not found
+                  details: {}
+        '409':
+          description: 'slot_full: мест нет. slot_closed: слот уже начался. delivery_not_plannable: доставку взял
+            курьер или она закрыта'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: slot_full
+                  message: No places left at this time
+                  details: {}
+        '422':
+          description: 'outside_delivery_zone: слишком далеко. validation_error: неверные данные'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: outside_delivery_zone
+                  message: We do not deliver that far
+                  details: {}
+  /api/deliveries/{id}/live:
+    get:
+      operationId: watchDelivery
+      summary: Доставка вживую, WebSocket
+      security: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      description: |-
+        Первым сообщением клиент за 5 секунд присылает токен: `{"type": "auth", "token": "<access-токен>"}`. Больше клиент ничего не присылает.
+
+        Сервер присылает:
+        - `{"type": "delivery", "delivery": {…}}` сразу и при каждом изменении, внутри схема Delivery;
+        - `{"type": "location", "courier": {"x", "y", "recorded_at"}}` на каждую новую точку курьера;
+        - ping каждые 20 секунд.
+
+        Через 10 минут сервер закрывает соединение с кодом 1000, клиент подключается заново.
+
+        Коды закрытия: 4400 неверное первое сообщение, 4401 неверный токен или его не было 5 секунд, 4404 доставка не найдена или чужая, 1008 клиент прислал лишнее сообщение, 1013 нет Redis (нужно перейти на опрос), 1001 сервис перезапускается.
+      responses:
+        '101':
+          description: Соединение открыто
+        '403':
+          description: Запрос со страницы чужого сайта
+        '426':
+          description: Это не запрос WebSocket
+  /api/admin/deliveries:
+    get:
+      operationId: adminListDeliveries
+      summary: Все доставки, новые первыми
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - AWAITING_SLOT
+              - SCHEDULED
+              - ASSIGNED
+              - ON_THE_WAY
+              - DELIVERED
+              - CANCELLED
+        - name: late
+          in: query
+          description: Только опоздавшие
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Страница доставок
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                  - total
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminDelivery'
+                  total:
+                    type: integer
+                    minimum: 0
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: The token is missing, wrong or expired
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: The admin role is required
+                  details: {}
+        '422':
+          description: Запрос не прошёл проверку
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: validation_error
+                  message: The request is not valid
+                  details:
+                    field: slot_starts_at
+                    reason: choose one of GET /api/deliveries/slots
+  /api/admin/deliveries/{id}/release:
+    post:
+      operationId: releaseDelivery
+      summary: Забрать доставку у пропавшего курьера
+      description: Доставка снова становится SCHEDULED, и её может взять другой курьер.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Доставка свободна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminDelivery'
+        '401':
+          description: Нет токена, он неверный или истёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: unauthorized
+                  message: The token is missing, wrong or expired
+                  details: {}
+        '403':
+          description: Нужна роль администратора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: forbidden
+                  message: The admin role is required
+                  details: {}
+        '404':
+          description: Доставки нет, она чужая или заказ ещё не оплачен
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: delivery_not_found
+                  message: Delivery not found
+                  details: {}
+        '409':
+          description: У доставки нет курьера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: delivery_not_releasable
+                  message: No courier has this delivery
+                  details: {}
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Процесс жив
+      security: []
+      responses:
+        '200':
+          description: Жив
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Зависимости сервиса доступны
+      security: []
+      responses:
+        '200':
+          description: Готов
+        '503':
+          description: Не готов
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access-токен от auth. RS256, поле sub содержит user_id, поле role роль
+  schemas:
+    Slot:
+      type: object
+      required:
+        - starts_at
+        - ends_at
+        - available
+      properties:
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        available:
+          type: integer
+          minimum: 0
+          description: Свободные места
+    Plan:
+      type: object
+      required:
+        - slot_starts_at
+        - address
+      properties:
+        slot_starts_at:
+          type: string
+          format: date-time
+          description: Начало слота из GET /api/deliveries/slots
+        address:
+          type: object
+          required:
+            - x
+            - y
+            - text
+          properties:
+            x:
+              type: integer
+              minimum: 0
+              maximum: 1000
+              description: Не дальше 450 от магазина, он в (500, 500)
+            y:
+              type: integer
+              minimum: 0
+              maximum: 1000
+              description: Ось направлена вниз
+            text:
+              type: string
+              minLength: 1
+              maxLength: 200
+        comment:
+          type: string
+          maxLength: 200
+          default: ''
+    Delivery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - AWAITING_SLOT
+            - SCHEDULED
+            - ASSIGNED
+            - ON_THE_WAY
+            - DELIVERED
+            - CANCELLED
+          description: AWAITING_SLOT ждёт выбора времени, SCHEDULED ждёт курьера, ASSIGNED курьер забирает заказ,
+            ON_THE_WAY едет, DELIVERED отдан, CANCELLED деньги вернули целиком
+        slot_starts_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        slot_ends_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        address:
+          type:
+            - object
+            - 'null'
+          required:
+            - x
+            - y
+            - text
+          properties:
+            x:
+              type: integer
+              minimum: 0
+              maximum: 1000
+              description: Карта острова, вправо
+            y:
+              type: integer
+              minimum: 0
+              maximum: 1000
+              description: Карта острова, вниз
+            text:
+              type: string
+        comment:
+          type: string
+        courier:
+          type:
+            - object
+            - 'null'
+          description: Последняя точка курьера. Есть только в пути и после доставки
+          required:
+            - x
+            - y
+            - recorded_at
+          properties:
+            x:
+              type: integer
+              minimum: 0
+              maximum: 1000
+              description: Карта острова, вправо
+            y:
+              type: integer
+              minimum: 0
+              maximum: 1000
+              description: Карта острова, вниз
+            recorded_at:
+              type: string
+              format: date-time
+        late:
+          type: boolean
+          description: Слот закончился, а заказ ещё не привезли
+        failed_attempts:
+          type: integer
+          minimum: 0
+        failure_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - nobody_home
+            - wrong_address
+            - null
+          description: Почему не получилось в последний раз. После удачной доставки null
+        delivered_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - order_id
+        - status
+        - slot_starts_at
+        - slot_ends_at
+        - address
+        - comment
+        - courier
+        - late
+        - failed_attempts
+        - failure_reason
+        - delivered_at
+        - created_at
+        - updated_at
+    AdminDelivery:
+      allOf:
+        - $ref: '#/components/schemas/Delivery'
+        - type: object
+          required:
+            - user_id
+            - courier_id
+          properties:
+            user_id:
+              type: string
+              format: uuid
+            courier_id:
+              type:
+                - string
+                - 'null'
+              format: uuid
+    Error:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              description: Машинный код. В тестах проверяйте его, а не message
+            message:
+              type: string
+            details:
+              type: object

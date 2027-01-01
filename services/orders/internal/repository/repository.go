@@ -15,6 +15,7 @@ import (
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/tracing"
 )
 
 type Repository struct {
@@ -278,8 +279,8 @@ func saveEvent(ctx context.Context, tx pgx.Tx, eventType, orderID string, data a
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO outbox (topic, key, payload) VALUES ($1, $2, $3)`,
-		events.OrdersTopic, orderID, payload)
+	_, err = tx.Exec(ctx, `INSERT INTO outbox (topic, key, payload, trace) VALUES ($1, $2, $3, $4)`,
+		events.OrdersTopic, orderID, payload, tracing.Carry(ctx))
 	return err
 }
 

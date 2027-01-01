@@ -15,14 +15,19 @@ import (
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/gateway/internal/gateway"
 	"github.com/kkllchkv/fat-coconut-ecom/services/gateway/internal/handler"
+	"github.com/kkllchkv/fat-coconut-ecom/services/gateway/internal/tracing"
 )
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "gateway"))
+	flush := tracing.Setup("gateway")
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+	err := run(ctx)
+	if err != nil {
 		slog.Error("сервис остановлен с ошибкой", "error", err)
+	}
+	flush()
+	if err != nil {
 		os.Exit(1)
 	}
 }

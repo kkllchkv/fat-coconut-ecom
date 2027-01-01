@@ -196,6 +196,9 @@ components:
             - password_reset
             - payment_succeeded
             - payment_refunded
+            - delivery_started
+            - delivery_completed
+            - delivery_failed
         email:
           type:
             - string

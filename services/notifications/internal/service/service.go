@@ -7,6 +7,11 @@ import (
 	"errors"
 	"log/slog"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/tracing"
 )
 
 type Kind string
@@ -15,6 +20,10 @@ const (
 	PasswordReset    Kind = "password_reset"
 	PaymentSucceeded Kind = "payment_succeeded"
 	PaymentRefunded  Kind = "payment_refunded"
+
+	DeliveryStarted   Kind = "delivery_started"
+	DeliveryCompleted Kind = "delivery_completed"
+	DeliveryFailed    Kind = "delivery_failed"
 )
 
 type Status string
@@ -73,6 +82,7 @@ type Letter struct {
 	NextAt    *time.Time
 	CreatedAt time.Time
 	SentAt    *time.Time
+	Trace     string // путь запроса, из-за которого появилось письмо
 }
 
 type Filter struct {
@@ -131,7 +141,7 @@ func (s *Service) SendLoop(ctx context.Context, interval time.Duration) {
 	for ctx.Err() == nil {
 		found, err := s.repo.NextLetter(ctx, func(l *Letter, to *Recipient) { s.deliver(ctx, l, to, time.Now()) })
 		if err != nil && ctx.Err() == nil {
-			slog.Error("письмо не обработано, попробуем снова", "error", err)
+			slog.ErrorContext(ctx, "письмо не обработано, попробуем снова", "error", err)
 		}
 		if found && err == nil {
 			continue // может ждать следующее
@@ -148,22 +158,25 @@ func (s *Service) deliver(ctx context.Context, l *Letter, to *Recipient, now tim
 		l.finish(Expired)
 		return
 	}
+	ctx, span := tracing.Start(tracing.Continue(ctx, l.Trace), "send letter", trace.SpanKindClient,
+		attribute.String("letter.id", l.ID), attribute.String("letter.kind", string(l.Kind)))
 	l.Attempts++
 	err := errors.New("the customer address is not known yet")
 	if to != nil {
 		l.Email = &to.Email
 		err = s.mailer.Send(ctx, s.render(*l, *to, now))
 	}
+	defer tracing.End(span, err)
 	if err == nil {
 		l.finish(Sent)
 		l.SentAt = &now
 		l.LastError = nil
-		slog.Info("письмо отправлено", "letter_id", l.ID, "kind", l.Kind)
+		slog.InfoContext(ctx, "письмо отправлено", "letter_id", l.ID, "kind", string(l.Kind))
 		return
 	}
 	text := err.Error()
 	l.LastError = &text
-	slog.Warn("письмо не ушло", "letter_id", l.ID, "attempt", l.Attempts, "error", err)
+	slog.WarnContext(ctx, "письмо не ушло", "letter_id", l.ID, "attempt", l.Attempts, "error", err)
 	if errors.Is(err, ErrRejected) || l.Attempts >= maxAttempts {
 		l.Status, l.NextAt = Failed, nil
 		return

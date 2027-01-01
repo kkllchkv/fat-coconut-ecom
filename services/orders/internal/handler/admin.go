@@ -140,7 +140,7 @@ func (h *Handler) adminExportOrders(w http.ResponseWriter, r *http.Request) {
 	out.Flush()
 	if err != nil {
 		// Код 200 уже отправлен. Обрываем соединение, чтобы неполный файл не приняли за целый.
-		slog.Error("выгрузка заказов прервана", "error", err)
+		slog.ErrorContext(r.Context(), "выгрузка заказов прервана", "error", err)
 		panic(http.ErrAbortHandler)
 	}
 }

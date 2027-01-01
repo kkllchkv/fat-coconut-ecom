@@ -15,6 +15,9 @@ func TestParseContractExamples(t *testing.T) {
 		"password_reset.requested": service.PasswordReset,
 		"payment.succeeded":        service.PaymentSucceeded,
 		"payment.refunded":         service.PaymentRefunded,
+		"delivery.started":         service.DeliveryStarted,
+		"delivery.completed":       service.DeliveryCompleted,
+		"delivery.failed":          service.DeliveryFailed,
 		"user.changed":             "",
 	}
 	for name, kind := range cases {

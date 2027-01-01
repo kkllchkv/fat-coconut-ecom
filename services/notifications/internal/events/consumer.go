@@ -8,8 +8,11 @@ import (
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/tracing"
 )
 
 // ConsumerGroup своя, поэтому notifications получает все события независимо от orders.
@@ -19,7 +22,7 @@ const ConsumerGroup = "notifications-service"
 // Accept обрабатывает одно событие. Возвращает false, если это повтор.
 type Accept func(ctx context.Context, e service.Event) (bool, error)
 
-// Consumer читает users.events и payments.events.
+// Consumer читает users.events, payments.events и delivery.events.
 type Consumer struct {
 	kafka  *kgo.Client
 	accept Accept
@@ -38,7 +41,7 @@ func (c *Consumer) Run(ctx context.Context) {
 			return
 		}
 		fetches.EachError(func(topic string, partition int32, err error) {
-			slog.Error("kafka: ошибка чтения", "topic", topic, "partition", partition, "error", err)
+			slog.ErrorContext(ctx, "kafka: ошибка чтения", "topic", topic, "partition", partition, "error", err)
 		})
 		for _, record := range fetches.Records() {
 			if !c.handleWithRetry(ctx, record) {
@@ -46,7 +49,7 @@ func (c *Consumer) Run(ctx context.Context) {
 			}
 		}
 		if err := c.kafka.CommitUncommittedOffsets(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("kafka: offset не сохранён", "error", err)
+			slog.ErrorContext(ctx, "kafka: offset не сохранён", "error", err)
 		}
 		c.kafka.AllowRebalance()
 	}
@@ -54,14 +57,20 @@ func (c *Consumer) Run(ctx context.Context) {
 
 // handleWithRetry повторяет обработку, пока база или Kafka недоступны: терять событие нельзя.
 func (c *Consumer) handleWithRetry(ctx context.Context, record *kgo.Record) bool {
+	ctx, span := tracing.Start(tracing.Continue(ctx, carried(record)), "process "+record.Topic, trace.SpanKindConsumer,
+		attribute.String("messaging.system", "kafka"), attribute.String("messaging.destination.name", record.Topic),
+		attribute.String("messaging.kafka.message.key", string(record.Key)),
+		attribute.Int("messaging.destination.partition.id", int(record.Partition)), attribute.Int64("messaging.kafka.offset", record.Offset))
+	defer span.End()
 	delay := 200 * time.Millisecond
 	for {
 		err := c.handle(ctx, record)
 		if err == nil {
 			return true
 		}
-		slog.Error("событие не обработано, попробуем снова",
+		slog.ErrorContext(ctx, "событие не обработано, попробуем снова",
 			"partition", record.Partition, "offset", record.Offset, "error", err)
+		span.RecordError(err)
 		select {
 		case <-ctx.Done():
 			return false
@@ -69,6 +78,16 @@ func (c *Consumer) handleWithRetry(ctx context.Context, record *kgo.Record) bool
 		}
 		delay = min(delay*2, 5*time.Second)
 	}
+}
+
+// carried достаёт из сообщения путь запроса, из-за которого оно появилось.
+func carried(record *kgo.Record) string {
+	for _, h := range record.Headers {
+		if h.Key == tracing.Header {
+			return string(h.Value)
+		}
+	}
+	return ""
 }
 
 func (c *Consumer) handle(ctx context.Context, record *kgo.Record) error {
@@ -86,13 +105,13 @@ func (c *Consumer) handle(ctx context.Context, record *kgo.Record) error {
 	if err != nil {
 		return err
 	}
-	slog.Info("событие обработано", "event_id", event.ID, "kind", event.Kind, "applied", applied)
+	slog.InfoContext(ctx, "событие обработано", "event_id", event.ID, "kind", string(event.Kind), "applied", applied)
 	return nil
 }
 
 // toDLQ откладывает сообщение, которое не удалось разобрать, чтобы оно не остановило очередь.
 func (c *Consumer) toDLQ(ctx context.Context, record *kgo.Record, reason error) error {
-	slog.Warn("событие отправлено в DLQ", "partition", record.Partition, "offset", record.Offset, "reason", reason)
+	slog.WarnContext(ctx, "событие отправлено в DLQ", "partition", record.Partition, "offset", record.Offset, "reason", reason)
 	return c.kafka.ProduceSync(ctx, &kgo.Record{
 		Topic: DLQTopic,
 		Key:   record.Key,
@@ -100,6 +119,7 @@ func (c *Consumer) toDLQ(ctx context.Context, record *kgo.Record, reason error) 
 		Headers: []kgo.RecordHeader{
 			{Key: "error", Value: []byte(reason.Error())},
 			{Key: "source", Value: fmt.Appendf(nil, "%s/%d/%d", record.Topic, record.Partition, record.Offset)},
+			{Key: tracing.Header, Value: []byte(tracing.Carry(ctx))},
 		},
 	}).FirstErr()
 }

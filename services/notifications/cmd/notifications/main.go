@@ -27,18 +27,23 @@ import (
 	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/repository"
 	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/service"
 	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/token"
+	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/tracing"
 	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/migrations"
 )
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "notifications"))
+	flush := tracing.Setup("notifications")
 
 	// Docker при остановке присылает SIGTERM. Тогда ctx отменяется, и сервис завершается аккуратно.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, os.Args[1:]); err != nil {
+	err := run(ctx, os.Args[1:])
+	if err != nil {
 		slog.Error("сервис остановлен с ошибкой", "error", err)
+	}
+	flush()
+	if err != nil {
 		os.Exit(1)
 	}
 }
@@ -76,7 +81,7 @@ func serve(ctx context.Context) error {
 	kafka, err := kgo.NewClient(
 		kgo.SeedBrokers(cfg.KafkaBrokers...),
 		kgo.ConsumerGroup(events.ConsumerGroup),
-		kgo.ConsumeTopics(events.UsersTopic, events.PaymentsTopic),
+		kgo.ConsumeTopics(events.UsersTopic, events.PaymentsTopic, events.DeliveryTopic),
 		// Новая группа начинает с самого начала топика, чтобы не пропустить событие.
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 		kgo.DisableAutoCommit(),

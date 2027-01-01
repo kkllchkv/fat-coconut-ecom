@@ -10,12 +10,18 @@ function create(t: Dictionary, locale: string) {
   const days = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' })
   const times = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
   const numbers = new Intl.NumberFormat(locale)
+  const range = (from: string, to: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, options).formatRange(new Date(from), new Date(to))
   return {
     t,
     money: (kopecks: number) => rubles.format(kopecks / 100),
     date: (iso: string) => dates.format(new Date(iso)),
     day: (iso: string) => days.format(new Date(iso)),
     time: (iso: string) => times.format(new Date(iso)),
+    // Слоты живут по времени магазина, а не покупателя.
+    dayIn: (iso: string, timeZone: string) => new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone }).format(new Date(iso)),
+    slotHours: (from: string, to: string, timeZone: string) => range(from, to, { hour: '2-digit', minute: '2-digit', timeZone }),
+    slot: (from: string, to: string, timeZone?: string) => range(from, to, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone }),
     number: (value: number) => numbers.format(value),
     errorText(error: unknown): string {
       if (!(error instanceof ApiError)) return t.errors.unknown

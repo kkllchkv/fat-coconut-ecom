@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/notifications/internal/tracing"
 )
 
 type Repository struct {
@@ -34,8 +35,8 @@ func (r *Repository) SaveLetter(ctx context.Context, e service.Event) (bool, err
 		return false, err
 	}
 	return r.once(ctx, e.ID, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO letters (event_id, user_id, kind, data) VALUES ($1, $2, $3, $4)`,
-			e.ID, e.UserID, e.Kind, data)
+		_, err := tx.Exec(ctx, `INSERT INTO letters (event_id, user_id, kind, data, trace) VALUES ($1, $2, $3, $4, $5)`,
+			e.ID, e.UserID, e.Kind, data, tracing.Carry(ctx))
 		return err
 	})
 }
@@ -54,13 +55,13 @@ func (r *Repository) once(ctx context.Context, eventID string, change func(pgx.T
 	return applied && err == nil, err
 }
 
-const letterColumns = `id::text, event_id::text, user_id::text, kind, data, email, status, attempts, last_error, next_attempt_at, created_at, sent_at`
+const letterColumns = `id::text, event_id::text, user_id::text, kind, data, email, status, attempts, last_error, next_attempt_at, created_at, sent_at, trace`
 
 func scanLetter(row pgx.Row) (service.Letter, error) {
 	var l service.Letter
 	var data []byte
 	err := row.Scan(&l.ID, &l.EventID, &l.UserID, &l.Kind, &data, &l.Email, &l.Status, &l.Attempts,
-		&l.LastError, &l.NextAt, &l.CreatedAt, &l.SentAt)
+		&l.LastError, &l.NextAt, &l.CreatedAt, &l.SentAt, &l.Trace)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, service.ErrNotFound
 	}

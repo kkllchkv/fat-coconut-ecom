@@ -21,6 +21,6 @@ func (b *Bus) PaymentChanged(ctx context.Context, orderID string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 	defer cancel()
 	if err := b.redis.Publish(ctx, "order:"+orderID, "payment").Err(); err != nil {
-		slog.Warn("redis: изменение платежа не разослано", "order_id", orderID, "error", err)
+		slog.WarnContext(ctx, "redis: изменение платежа не разослано", "order_id", orderID, "error", err)
 	}
 }

@@ -70,7 +70,7 @@ export const en = {
   order: {
     title: (id: string) => `Order ${id}`, notFound: 'There is no such order', mine: 'My orders', loading: 'Loading the order…',
     line: (name: string, n: number) => `${name} × ${n}`,
-    paid: 'Thank you! We are packing your coconuts.', failed: 'The payment failed.', notCharged: 'You have not been charged.',
+    paid: 'Thank you for your order!', failed: 'The payment failed.', notCharged: 'You have not been charged.',
     again: 'Start a new order', payHint: 'If you have already paid, the status will update by itself.',
     pay: (sum: string) => `Pay ${sum}`, preparing: 'Preparing the payment page…', updating: 'The bank has answered, updating the order…',
     processing: 'The bank is processing your payment. There is no need to pay again.', review: 'The payment is taking longer than usual. We are looking into it.',
@@ -82,6 +82,24 @@ export const en = {
       requested: 'At your request', order_cancelled: 'Order cancelled', extra_payment: 'Extra payment', amount_mismatch: 'Wrong amount',
     },
     refundStatus: { PENDING: 'On its way', SUCCEEDED: 'Refunded', FAILED: 'Failed' },
+  },
+  delivery: {
+    title: 'Delivery', preparing: 'Preparing the delivery…', shop: 'Shop', map: 'Map of the island', pick: 'Map of the island. Choose your home',
+    pickHint: 'Click the map where you live. Delivery is free inside the dashed line. On a keyboard, use the arrow keys, with Shift for bigger steps.',
+    notPicked: 'No place chosen yet', picked: (x: number, y: number) => `Your home: ${x}, ${y}`, outside: 'We do not deliver there. Choose a place inside the dashed line.',
+    address: 'Address', addressExample: 'Palm street 7, flat 3', commentFor: 'Note for the courier', comment: 'Note', when: 'Delivery time', zone: (zone: string) => `Shop time, ${zone}`,
+    save: 'Confirm delivery', saved: 'Delivery time saved', change: 'Change time or address',
+    chooseSlot: 'Choose a delivery time.', chooseHome: 'Show your home on the map.', writeAddress: 'Write the address.',
+    status: {
+      AWAITING_SLOT: 'Choose a time', SCHEDULED: 'We will deliver at the chosen time', ASSIGNED: 'The courier is collecting your order',
+      ON_THE_WAY: 'The courier is on the way', DELIVERED: 'Delivered. Enjoy your coconuts!', CANCELLED: 'Delivery cancelled',
+    },
+    deliveredAt: (time: string) => `Handed over at ${time}.`, late: 'We are running late. Sorry for the wait.',
+    signalLost: (time: string) => `The courier has no connection. This is where they were at ${time}.`,
+    failure: {
+      nobody_home: 'The courier came, but nobody was home. Choose another time, it is free.',
+      wrong_address: 'The courier could not find you. Check the address and choose another time, it is free.',
+    },
   },
   failure: {
     card_declined: 'The bank declined the card.', insufficient_funds: 'There is not enough money on the card.',
@@ -101,6 +119,9 @@ export const en = {
       review_exists: 'You have already reviewed this drink.', purchase_required: 'Only people who bought this drink can review it.',
       order_not_cancellable: 'The order is already paid or closed and cannot be cancelled.',
       payment_not_retryable: 'This order can no longer be paid.',
+      slot_full: 'Someone has just taken the last place at this time. Choose another one.', slot_closed: 'This time has already started. Choose a later one.',
+      delivery_not_plannable: 'The courier already has your order, so the time cannot be changed.',
+      outside_delivery_zone: 'We do not deliver there. Choose a place inside the dashed line.',
     } as Record<string, string>,
   },
 }

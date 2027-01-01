@@ -53,6 +53,7 @@ type NewSession struct {
 	Language   string // язык страницы оплаты
 	ReturnURL  string
 	WebhookURL string
+	Trace      string // путь запроса магазина, вебхук его продолжит
 }
 
 type Session struct {
@@ -87,6 +88,8 @@ type Webhook struct {
 	Captured  *int64    `json:"captured_amount"`
 	Reason    *string   `json:"reason"`
 	CreatedAt time.Time `json:"created_at"`
+
+	Trace string `json:"-"`
 }
 
 type Gateway struct {
@@ -253,7 +256,7 @@ func (g *Gateway) fail(s *Session, reason string) {
 }
 
 func (g *Gateway) notify(s *Session, kind string) {
-	w := Webhook{ID: newID("whk_"), Type: kind, SessionID: s.ID, PaymentID: s.PaymentID, CreatedAt: s.FinishedAt}
+	w := Webhook{ID: newID("whk_"), Type: kind, SessionID: s.ID, PaymentID: s.PaymentID, CreatedAt: s.FinishedAt, Trace: s.Trace}
 	switch s.Status {
 	case StatusSucceeded:
 		captured := s.Captured

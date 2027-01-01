@@ -13,6 +13,7 @@ import (
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/events"
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/tracing"
 )
 
 type Repository struct {
@@ -39,13 +40,13 @@ func (r *Repository) Create(ctx context.Context, p service.NewPayment) (bool, er
 		}
 		tag, err := tx.Exec(ctx, `
 			WITH payment AS (
-				INSERT INTO payments (order_id, user_id, amount, currency, expires_at, language)
-				VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (order_id) DO NOTHING
+				INSERT INTO payments (order_id, user_id, amount, currency, expires_at, language, trace)
+				VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (order_id) DO NOTHING
 				RETURNING id, created_at
 			)
 			INSERT INTO payment_attempts (id, payment_id, number, status, created_at, updated_at)
 			SELECT gen_random_uuid(), id, 1, 'CREATED', created_at, created_at FROM payment`,
-			p.OrderID, p.UserID, p.Amount, p.Currency, p.ExpiresAt, p.Language)
+			p.OrderID, p.UserID, p.Amount, p.Currency, p.ExpiresAt, p.Language, tracing.Carry(ctx))
 		created = err == nil && tag.RowsAffected() == 1
 		return err
 	})
@@ -169,13 +170,13 @@ func save(ctx context.Context, tx pgx.Tx, c *service.Case) error {
 	for _, r := range c.Refunds {
 		batch.Queue(`
 			INSERT INTO refunds (id, payment_id, attempt_id, amount, kind, account, status, idempotency_key,
-				gateway_refund_id, review_reason, review_since, next_check_at, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+				gateway_refund_id, review_reason, review_since, next_check_at, created_at, updated_at, trace)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 			ON CONFLICT (id) DO UPDATE SET status = excluded.status, gateway_refund_id = excluded.gateway_refund_id,
 				review_reason = excluded.review_reason, review_since = excluded.review_since,
 				next_check_at = excluded.next_check_at, updated_at = excluded.updated_at`,
 			r.ID, p.ID, r.AttemptID, r.Amount, r.Kind, r.Account, r.Status, r.Key,
-			r.GatewayID, r.ReviewReason, r.ReviewSince, r.NextCheckAt, r.CreatedAt, r.UpdatedAt)
+			r.GatewayID, r.ReviewReason, r.ReviewSince, r.NextCheckAt, r.CreatedAt, r.UpdatedAt, tracing.Carry(ctx))
 	}
 	for _, e := range c.Ledger {
 		batch.Queue(`
@@ -189,9 +190,9 @@ func save(ctx context.Context, tx pgx.Tx, c *service.Case) error {
 		}
 		// event_id добавляет база, чтобы он был уникальным и у повторно созданных событий.
 		batch.Queue(`
-			INSERT INTO outbox (topic, key, payload)
-			VALUES ($1, $2, jsonb_build_object('event_id', gen_random_uuid()) || $3::jsonb)`,
-			events.PaymentsTopic, p.OrderID, string(payload))
+			INSERT INTO outbox (topic, key, payload, trace)
+			VALUES ($1, $2, jsonb_build_object('event_id', gen_random_uuid()) || $3::jsonb, $4)`,
+			events.PaymentsTopic, p.OrderID, string(payload), tracing.Carry(ctx))
 	}
 	return tx.SendBatch(ctx, batch).Close()
 }
@@ -242,26 +243,25 @@ func (r *Repository) Stuck(ctx context.Context) ([]service.StuckItem, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[service.StuckItem])
 }
 
-func (r *Repository) ClaimPayment(ctx context.Context, lease time.Time) (string, error) {
+func (r *Repository) ClaimPayment(ctx context.Context, lease time.Time) (id, trace string, err error) {
 	return r.claim(ctx, "payments", lease)
 }
 
-func (r *Repository) ClaimRefund(ctx context.Context, lease time.Time) (string, error) {
+func (r *Repository) ClaimRefund(ctx context.Context, lease time.Time) (id, trace string, err error) {
 	return r.claim(ctx, "refunds", lease)
 }
 
 // claim сдвигает next_check_at вперёд, поэтому второй раз операцию никто не возьмёт.
-func (r *Repository) claim(ctx context.Context, table string, lease time.Time) (string, error) {
-	var id string
-	err := r.db.QueryRow(ctx, fmt.Sprintf(`
+func (r *Repository) claim(ctx context.Context, table string, lease time.Time) (id, trace string, err error) {
+	err = r.db.QueryRow(ctx, fmt.Sprintf(`
 		UPDATE %[1]s SET next_check_at = $1
 		WHERE id = (
 			SELECT id FROM %[1]s WHERE next_check_at <= now()
 			ORDER BY next_check_at LIMIT 1 FOR UPDATE SKIP LOCKED
 		)
-		RETURNING id::text`, table), lease).Scan(&id)
+		RETURNING id::text, trace`, table), lease).Scan(&id, &trace)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", "", nil
 	}
-	return id, err
+	return id, trace, err
 }

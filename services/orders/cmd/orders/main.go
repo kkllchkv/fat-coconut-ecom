@@ -29,18 +29,23 @@ import (
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/repository"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/service"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/token"
+	"github.com/kkllchkv/fat-coconut-ecom/services/orders/internal/tracing"
 	"github.com/kkllchkv/fat-coconut-ecom/services/orders/migrations"
 )
 
 func main() {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "orders"))
+	flush := tracing.Setup("orders")
 
 	// Docker при остановке присылает SIGTERM. Тогда ctx отменяется, и сервис завершается аккуратно.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, os.Args[1:]); err != nil {
+	err := run(ctx, os.Args[1:])
+	if err != nil {
 		slog.Error("сервис остановлен с ошибкой", "error", err)
+	}
+	flush()
+	if err != nil {
 		os.Exit(1)
 	}
 }

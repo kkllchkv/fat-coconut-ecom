@@ -5,6 +5,9 @@
 - `openapi/auth.yaml`, `orders.yaml`, `payments.yaml`: API магазина.
 - `openapi/notifications.yaml`: письма, просмотр и повтор для администратора.
 - `openapi/gateway.yaml`: API тестового платёжного шлюза.
+- `openapi/delivery.yaml`: доставка для покупателя и администратора, там же описан WebSocket.
+- `openapi/courier.yaml`: сценарии тестового курьера.
+- `proto/fatcoconut/courier/v1/courier.proto`: API курьера, gRPC.
 - `events/*.schema.json`: схемы событий Kafka, примеры лежат в `events/examples/`.
 
 ## Топики
@@ -12,13 +15,15 @@
 | Топик | Партиций | События | Пишет | Читает (consumer group) |
 |---|---|---|---|---|
 | `orders.events` | 3 | `order.created`, `order.cancelled` | orders | payments (`payments-service`) |
-| `payments.events` | 3 | `payment.succeeded`, `payment.failed`, `payment.refunded` | payments | orders (`orders-service`), notifications (`notifications-service`) |
+| `payments.events` | 3 | `payment.succeeded`, `payment.failed`, `payment.refunded` | payments | orders (`orders-service`), notifications (`notifications-service`), delivery (`delivery-service`) |
 | `users.events` | 3 | `user.changed`, `password_reset.requested` | auth | notifications (`notifications-service`) |
+| `delivery.events` | 3 | `delivery.started`, `delivery.completed`, `delivery.failed` | delivery | notifications (`notifications-service`) |
 | `orders.events.dlq` | 1 | сообщения, которые payments не смог разобрать | payments | никто, смотрим вручную и в тестах |
 | `payments.events.dlq` | 1 | сообщения, которые orders не смог разобрать | orders | никто, смотрим вручную и в тестах |
 | `notifications.dlq` | 1 | сообщения, которые notifications не смог разобрать | notifications | никто, смотрим вручную и в тестах |
+| `delivery.dlq` | 1 | сообщения, которые delivery не смог разобрать | delivery | никто, смотрим вручную и в тестах |
 
-Ключ сообщения: `order_id` строкой, в `users.events` это `user_id`. Значение: JSON в UTF-8.
+Ключ сообщения: `order_id` строкой, в `users.events` это `user_id`. Значение: JSON в UTF-8. Заголовок `traceparent` продолжает путь запроса, из-за которого появилось событие.
 
 ## Общие правила
 
@@ -37,9 +42,17 @@
 - Зависшая операция попадает в список для разбора и сама не закрывается.
 - Проводки только добавляются. Сумма проводок каждой операции равна нулю.
 
+## Правила доставки
+
+- Доставка появляется после `payment.succeeded`. Статус заказа и деньги от неё не зависят.
+- Место в слоте занимает только запланированная доставка. Последнее место получает ровно один покупатель.
+- Доставку ведёт один курьер. Повтор его действия ничего не меняет.
+- Неудачная доставка возвращается покупателю: он бесплатно выбирает новое время.
+- Полный возврат денег отменяет доставку, если заказ ещё не отдан.
+
 ## Правила писем
 
-- Письма уходят об оплате, о возврате и для нового пароля. Язык и адрес берутся из последнего `user.changed`.
+- Письма уходят об оплате, о возврате, о доставке и для нового пароля. Язык и адрес берутся из последнего `user.changed`.
 - Одно событие даёт одно письмо. Но если сервис упадёт сразу после отправки, письмо может уйти второй раз с тем же `Message-ID`.
 - Если почта не отвечает, попытки повторяются с растущей паузой около часа, потом письмо получает статус FAILED. Постоянный отказ почты даёт FAILED сразу.
 - Письма никогда не мешают покупке: заказ и оплата их не ждут.
@@ -53,7 +66,7 @@
 
 ## Ключи Redis
 
-Redis ускоряет магазин, но не хранит ничего, что нельзя потерять. Без него магазин продаёт, только без лимита входа, кеша, живого статуса и сброса пароля.
+Redis ускоряет магазин, но не хранит ничего, что нельзя потерять. Без него магазин продаёт, только без лимита входа, кеша, живого статуса, живой карты и сброса пароля.
 
 | Ключ | Что внутри | Живёт | Пишет |
 |---|---|---|---|
@@ -63,3 +76,4 @@ Redis ускоряет магазин, но не хранит ничего, чт
 | `catalog:version` | номер версии каталога, растёт при изменении цен и остатков | всегда | orders |
 | `catalog:v<версия>:<запрос>` | готовый ответ каталога в JSON | 30 секунд | orders |
 | канал `order:<id>` | сообщение `order` или `payment`: что изменилось | не хранится | orders, payments |
+| канал `delivery:<id>` | что изменилась доставка, или новая точка курьера | не хранится | delivery |

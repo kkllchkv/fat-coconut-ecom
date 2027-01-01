@@ -192,7 +192,7 @@ func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := h.ready(ctx); err != nil {
-		slog.Warn("сервис не готов", "error", err)
+		slog.WarnContext(r.Context(), "сервис не готов", "error", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
@@ -239,7 +239,7 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, service.ErrResetExpired):
 		writeError(w, http.StatusGone, "reset_link_expired", "The link has been used or has expired", nil)
 	case errors.Is(err, service.ErrUnavailable):
-		slog.Warn("redis недоступен", "error", err)
+		slog.WarnContext(r.Context(), "redis недоступен", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Try again in a minute", nil)
 	case errors.As(err, &invalid):
 		writeError(w, http.StatusUnprocessableEntity, "validation_error", "The request is not valid",
@@ -252,7 +252,7 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "The token is missing, wrong or expired", nil)
 	default:
 		// Подробности идут в лог, клиенту их не показываем.
-		slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
+		slog.ErrorContext(r.Context(), "внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "Internal error", nil)
 	}
 }

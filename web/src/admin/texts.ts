@@ -1,6 +1,6 @@
 // Раздел администратора только на английском.
 export const a = {
-  title: 'Admin', orders: 'Orders', stuck: 'Stuck payments', products: 'Products', promos: 'Promo codes', reconciliation: 'Reconciliation', letters: 'Letters',
+  title: 'Admin', orders: 'Orders', stuck: 'Stuck payments', products: 'Products', promos: 'Promo codes', reconciliation: 'Reconciliation', letters: 'Letters', deliveries: 'Deliveries',
   loading: 'Loading…', retry: 'Try again', save: 'Save', edit: 'Edit', discard: 'Discard', cancel: 'Cancel', none: '–', all: 'All',
   yes: 'Yes', no: 'No',
   order: {
@@ -46,10 +46,18 @@ export const a = {
   },
   letter: {
     title: 'Letter', to: 'To', error: 'Last error', empty: 'No letters', retry: 'Send again', retried: 'The letter is back in the queue', more: 'Show more',
-    kind: { password_reset: 'Password reset', payment_succeeded: 'Payment received', payment_refunded: 'Refund' },
+    kind: { password_reset: 'Password reset', payment_succeeded: 'Payment received', payment_refunded: 'Refund', delivery_started: 'Courier set off', delivery_completed: 'Delivered', delivery_failed: 'Not delivered' },
     status: { PENDING: 'Waiting', SENT: 'Sent', FAILED: 'Failed', EXPIRED: 'Expired' },
   },
+  delivery: {
+    slot: 'Slot starts', address: 'Address', courier: 'Courier', signal: 'Last signal', failures: 'Failed visits', onlyLate: 'Only late', late: 'late', empty: 'No deliveries match these filters',
+    release: 'Take from courier', released: 'Another courier can take the delivery now',
+    status: {
+      AWAITING_SLOT: 'No time chosen', SCHEDULED: 'Waiting for a courier', ASSIGNED: 'Courier assigned', ON_THE_WAY: 'On the way', DELIVERED: 'Delivered', CANCELLED: 'Cancelled',
+    },
+  },
   errors: {
+    delivery_not_releasable: 'No courier has this delivery any more',
     product_changed: 'Someone else has changed this product', promo_code_exists: 'This code already exists', letter_not_failed: 'This letter has already been sent or queued', refund_exceeds_paid: 'This is more than can be refunded',
     nothing_to_resolve: 'Already resolved', gateway_unavailable: 'The gateway does not answer', validation_error: 'Check the values and try again',
     forbidden: 'Admins only', network_error: 'No connection to the shop', out_of_stock: 'Not enough stock left',

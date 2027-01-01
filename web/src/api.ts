@@ -2,7 +2,7 @@
 
 import { currentLanguage, type Language } from './language'
 
-export type User = { id: string; email: string; role: 'customer' | 'admin'; language: Language }
+export type User = { id: string; email: string; role: 'customer' | 'admin' | 'courier'; language: Language }
 
 export type Product = {
   id: number
@@ -80,6 +80,32 @@ export type Payment = {
   refunds: Refund[]
   expires_at: string
 }
+
+export type Point = { x: number; y: number }
+
+export type Slots = { timezone: string; items: { starts_at: string; ends_at: string; available: number }[] }
+
+export type DeliveryStatus = 'AWAITING_SLOT' | 'SCHEDULED' | 'ASSIGNED' | 'ON_THE_WAY' | 'DELIVERED' | 'CANCELLED'
+
+export type CourierPlace = Point & { recorded_at: string }
+
+export type Delivery = {
+  id: string
+  order_id: string
+  status: DeliveryStatus
+  slot_starts_at: string | null
+  slot_ends_at: string | null
+  address: (Point & { text: string }) | null
+  comment: string
+  courier: CourierPlace | null
+  late: boolean
+  failed_attempts: number
+  failure_reason: 'nobody_home' | 'wrong_address' | null
+  delivered_at: string | null
+  updated_at: string
+}
+
+export type DeliveryPlan = { slot_starts_at: string; address: Point & { text: string }; comment: string }
 
 export type Page<T> = { items: T[]; total: number }
 
@@ -252,3 +278,30 @@ export async function watchOrder(id: string, onChange: () => void, signal: Abort
 
 export const retryPayment = (paymentId: string): Promise<Payment> =>
   sendAsUser('POST', `/api/payments/${encodeURIComponent(paymentId)}/retry`)
+
+export const getSlots = (): Promise<Slots> => send('GET', '/api/deliveries/slots')
+
+export const getDelivery = (orderId: string): Promise<Delivery> =>
+  sendAsUser('GET', `/api/deliveries?order_id=${encodeURIComponent(orderId)}`)
+
+export const planDelivery = (id: string, plan: DeliveryPlan): Promise<Delivery> =>
+  sendAsUser('PUT', `/api/deliveries/${encodeURIComponent(id)}/plan`, plan)
+
+// watchDelivery слушает доставку по WebSocket, пока соединение не закроется. Браузер не умеет добавлять
+// к WebSocket заголовки, поэтому токен уходит первым сообщением.
+export function watchDelivery(
+  id: string, onDelivery: (delivery: Delivery) => void, onCourier: (place: CourierPlace) => void, signal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const socket = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/api/deliveries/${encodeURIComponent(id)}/live`)
+    signal.addEventListener('abort', () => socket.close(), { once: true })
+    socket.onopen = () => socket.send(JSON.stringify({ type: 'auth', token: accessToken }))
+    socket.onmessage = (event) => {
+      const message = JSON.parse(event.data)
+      if (signal.aborted) return
+      if (message.type === 'delivery') onDelivery(message.delivery)
+      if (message.type === 'location') onCourier(message.courier)
+    }
+    socket.onclose = () => resolve()
+  })
+}

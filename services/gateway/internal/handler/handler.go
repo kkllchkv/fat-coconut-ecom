@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/gateway/internal/gateway"
+	"github.com/kkllchkv/fat-coconut-ecom/services/gateway/internal/tracing"
 )
 
 const maxBodyBytes = 1 << 20 // 1 МБ
@@ -137,7 +138,7 @@ func (h *Handler) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	session, created := h.gw.Create(key, gateway.NewSession{
 		PaymentID: request.PaymentID, UserID: request.UserID, Amount: *request.Amount, Currency: request.Currency,
-		ReturnURL: request.ReturnURL, WebhookURL: request.WebhookURL, Language: request.Language,
+		ReturnURL: request.ReturnURL, WebhookURL: request.WebhookURL, Language: request.Language, Trace: tracing.Carry(r.Context()),
 	})
 	if !created {
 		writeJSON(w, http.StatusOK, h.toResponse(session))

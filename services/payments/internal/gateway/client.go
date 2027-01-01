@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/service"
+	"github.com/kkllchkv/fat-coconut-ecom/services/payments/internal/tracing"
 )
 
 type Client struct {
@@ -27,7 +28,7 @@ type Client struct {
 func NewClient(baseURL, apiKey, webhookURL string, timeout time.Duration) *Client {
 	return &Client{
 		baseURL: strings.TrimRight(baseURL, "/"), apiKey: apiKey, webhookURL: webhookURL,
-		http: &http.Client{Timeout: timeout},
+		http: &http.Client{Timeout: timeout, Transport: tracing.Transport{}},
 	}
 }
 

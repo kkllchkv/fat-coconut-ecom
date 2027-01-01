@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "delivery.failed v1",
+  "description": "Отдать заказ не получилось, покупатель выберет новое время. Незнакомые поля получатель игнорирует",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "version",
+    "occurred_at",
+    "data"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Одинаков у дублей, по нему получатель их отсекает"
+    },
+    "event_type": {
+      "const": "delivery.failed"
+    },
+    "version": {
+      "const": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "delivery_id",
+        "order_id",
+        "user_id",
+        "reason"
+      ],
+      "properties": {
+        "delivery_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "user_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "nobody_home",
+            "wrong_address"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -209,7 +209,7 @@ func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := h.ready(ctx); err != nil {
-		slog.Warn("сервис не готов", "error", err)
+		slog.WarnContext(r.Context(), "сервис не готов", "error", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
@@ -256,7 +256,7 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, service.ErrNothingToResolve):
 		writeError(w, http.StatusConflict, "nothing_to_resolve", "The payment does not need a decision", nil)
 	case errors.Is(err, service.ErrGatewayDown):
-		slog.Warn("шлюз не ответил", "error", err)
+		slog.WarnContext(r.Context(), "шлюз не ответил", "error", err)
 		writeError(w, http.StatusBadGateway, "gateway_unavailable", "The gateway did not answer", nil)
 	default:
 		internal(w, r, err)
@@ -269,6 +269,6 @@ func invalid(w http.ResponseWriter, field, reason string) {
 }
 
 func internal(w http.ResponseWriter, r *http.Request, err error) {
-	slog.Error("внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
+	slog.ErrorContext(r.Context(), "внутренняя ошибка", "method", r.Method, "path", r.URL.Path, "error", err)
 	writeError(w, http.StatusInternalServerError, "internal_error", "Internal error", nil)
 }

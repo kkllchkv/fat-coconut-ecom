@@ -1,0 +1,12 @@
+{
+  "event_id": "3f1d2c4b-6a5e-4f70-8b91-a2b3c4d5e6f7",
+  "event_type": "delivery.failed",
+  "version": 1,
+  "occurred_at": "2027-01-16T03:41:12Z",
+  "data": {
+    "delivery_id": "8c7b6a59-4837-4261-9504-f3e2d1c0b9a8",
+    "order_id": "c2a4f0de-8a0b-4a35-9d1e-0c3b5f6a7d10",
+    "user_id": "7d9e1f3a-5b2c-4d6e-8f70-1a2b3c4d5e6f",
+    "reason": "nobody_home"
+  }
+}

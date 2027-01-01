@@ -1,0 +1,53 @@
+# Трассировка и общий поиск по логам. Включаются отдельно, чтобы не занимать память:
+#   docker compose -f compose.yaml -f compose.observability.yaml up -d
+# Выключить: docker compose up -d --remove-orphans
+x-export: &export
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+  OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: http://logs:9428/insert/opentelemetry/v1/logs
+
+services:
+  # Пути запросов. Хранятся в памяти, после перезапуска начинаются с нуля.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686" # страница для просмотра и API
+
+  # Логи всех сервисов за последние три дня.
+  logs:
+    image: victoriametrics/victoria-logs:v1.57.0
+    command: ["-storageDataPath=/data", "-retentionPeriod=3d", "-memory.allowedBytes=64MB"]
+    ports:
+      - "127.0.0.1:9428:9428" # страница поиска /select/vmui и API
+    volumes:
+      - logs-data:/data
+
+  auth:
+    environment:
+      <<: *export
+
+  orders:
+    environment:
+      <<: *export
+
+  payments:
+    environment:
+      <<: *export
+
+  notifications:
+    environment:
+      <<: *export
+
+  delivery:
+    environment:
+      <<: *export
+
+  gateway:
+    environment:
+      <<: *export
+
+  courier:
+    environment:
+      <<: *export
+
+volumes:
+  logs-data:

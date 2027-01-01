@@ -1,4 +1,4 @@
-import { ApiError, sendAsUser, type Order, type OrderStatus, type Page, type Payment, type Product, type Refund } from '../api'
+import { ApiError, sendAsUser, type Delivery, type Order, type OrderStatus, type Page, type Payment, type Product, type Refund } from '../api'
 import { a } from './texts'
 
 export type AdminOrder = Order & { user_id: string }
@@ -41,6 +41,8 @@ export type Letter = {
   attempts: number; last_error: string | null; created_at: string; sent_at: string | null
 }
 
+export type AdminDelivery = Delivery & { user_id: string; courier_id: string | null }
+
 export const STATUSES = Object.keys(a.status) as OrderStatus[]
 
 const at = (path: string, id: string | number, action = '') => `/api/admin/${path}/${encodeURIComponent(id)}${action}`
@@ -70,6 +72,10 @@ export const reconcile = (period: { from?: string; to?: string }): Promise<Recon
 export const listLetters = (status: string, limit: number): Promise<Page<Letter>> =>
   sendAsUser('GET', `/api/admin/letters?limit=${limit}${status && `&status=${status}`}`)
 export const retryLetter = (id: string): Promise<Letter> => sendAsUser('POST', at('letters', id, '/retry'))
+
+export const listDeliveries = (status: string, late: boolean, limit: number): Promise<Page<AdminDelivery>> =>
+  sendAsUser('GET', `/api/admin/deliveries?limit=${limit}&late=${late}${status && `&status=${status}`}`)
+export const releaseDelivery = (id: string): Promise<AdminDelivery> => sendAsUser('POST', at('deliveries', id, '/release'))
 
 export const errorText = (e: unknown) => (e instanceof ApiError && a.errors[e.code]) || a.unknown
 

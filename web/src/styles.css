@@ -208,6 +208,32 @@ legend { padding: 0; font-weight: 600; }
 .orders a > span:first-child { flex: 1 1 160px; }
 .orders small { display: block; }
 
+.delivery, .slots { display: grid; gap: 16px; }
+.delivery-status { font-weight: 650; font-size: 1.15rem; }
+.slots { margin-top: 8px; gap: 10px; }
+.slots-day { width: 100%; }
+.slots-day::first-letter { text-transform: uppercase; }
+.chip:has(:disabled) { background: none; color: #6f5a4f; text-decoration: line-through; cursor: not-allowed; }
+.island { display: block; width: 100%; max-height: 72vh; border-radius: 20px; background: #a9dce4; }
+.island[role=application] { cursor: crosshair; touch-action: manipulation; }
+.island .sand { fill: #f3e3c3; }
+.island .land { fill: #a8cf9f; }
+.island .lagoon { fill: #a9dce4; stroke: #f3e3c3; stroke-width: 14; }
+.island .road { fill: none; stroke: #f3e3c3; stroke-width: 12; stroke-linecap: round; }
+.island .zone { fill: none; stroke: var(--husk); stroke-width: 4; stroke-dasharray: 14 14; opacity: .55; }
+.palm path { fill: none; stroke: var(--leaf); stroke-width: 7; stroke-linecap: round; }
+.palm path:first-child { stroke: var(--husk-soft); }
+.island .route { stroke: var(--husk); stroke-width: 6; stroke-dasharray: 4 16; stroke-linecap: round; }
+.shop { fill: var(--husk); }
+.shop-mark { fill: var(--milk); stroke: var(--milk); stroke-width: 5; stroke-linecap: round; }
+.map-label { font: 600 30px 'Be Vietnam Pro', system-ui, sans-serif; text-anchor: middle; fill: var(--husk); }
+.pin { fill: var(--red); stroke: var(--milk); stroke-width: 5; }
+.pin-eye { fill: var(--milk); }
+.courier { transition: transform 1s linear; }
+.courier circle { fill: #ffc94d; stroke: var(--husk); stroke-width: 5; }
+.courier path { fill: none; stroke: var(--husk); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+td.wrap { min-width: 160px; white-space: normal; overflow-wrap: anywhere; }
+
 .tabs { flex-wrap: wrap; gap: 4px 24px; border-bottom: 1px solid var(--line); }
 h3 { margin: 8px 0 0; font-size: 1rem; }
 .table { overflow-x: auto; }

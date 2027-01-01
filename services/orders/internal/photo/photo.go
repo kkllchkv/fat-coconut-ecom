@@ -25,8 +25,8 @@ const (
 	quality   = 85
 )
 
-// slots: одна большая фотография занимает в памяти до 100 МБ, поэтому обрабатываем не больше двух сразу.
-var slots = make(chan struct{}, 2)
+// slots: одна большая фотография занимает в памяти до 100 МБ, поэтому обрабатываем их по одной.
+var slots = make(chan struct{}, 1)
 
 // Normalize определяет формат по содержимому и возвращает JPEG не больше maxSide по стороне.
 func Normalize(file []byte) ([]byte, error) {

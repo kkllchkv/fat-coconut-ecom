@@ -7,13 +7,15 @@
 \getenv orders_password ORDERS_DB_PASSWORD
 \getenv payments_password PAYMENTS_DB_PASSWORD
 \getenv notifications_password NOTIFICATIONS_DB_PASSWORD
+\getenv delivery_password DELIVERY_DB_PASSWORD
 
 CREATE TEMP TABLE services (name text, password text);
 INSERT INTO services VALUES
     ('auth', :'auth_password'),
     ('orders', :'orders_password'),
     ('payments', :'payments_password'),
-    ('notifications', :'notifications_password');
+    ('notifications', :'notifications_password'),
+    ('delivery', :'delivery_password');
 
 SELECT format('CREATE USER %I WITH PASSWORD %L', name || '_user', password) FROM services
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = name || '_user') \gexec

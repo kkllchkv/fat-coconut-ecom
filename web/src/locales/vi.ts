@@ -71,7 +71,7 @@ export const vi: Dictionary = {
   order: {
     title: (id) => `Đơn hàng ${id}`, notFound: 'Không có đơn hàng này', mine: 'Đơn hàng của tôi', loading: 'Đang tải đơn hàng…',
     line: (name, n) => `${name} × ${n}`,
-    paid: 'Cảm ơn bạn! Chúng tôi đang đóng gói dừa cho bạn.', failed: 'Thanh toán không thành công.', notCharged: 'Bạn chưa bị trừ tiền.',
+    paid: 'Cảm ơn bạn đã đặt hàng!', failed: 'Thanh toán không thành công.', notCharged: 'Bạn chưa bị trừ tiền.',
     again: 'Tạo đơn hàng mới', payHint: 'Nếu bạn đã thanh toán, trạng thái sẽ tự cập nhật.',
     pay: (sum) => `Thanh toán ${sum}`, preparing: 'Đang chuẩn bị trang thanh toán…', updating: 'Ngân hàng đã trả lời, đang cập nhật đơn hàng…',
     processing: 'Ngân hàng đang xử lý thanh toán. Bạn không cần trả tiền lần nữa.', review: 'Thanh toán mất nhiều thời gian hơn bình thường. Chúng tôi đang kiểm tra.',
@@ -83,6 +83,24 @@ export const vi: Dictionary = {
       requested: 'Theo yêu cầu của bạn', order_cancelled: 'Hủy đơn hàng', extra_payment: 'Thanh toán thừa', amount_mismatch: 'Sai số tiền',
     },
     refundStatus: { PENDING: 'Đang chuyển', SUCCEEDED: 'Đã hoàn', FAILED: 'Không thành công' },
+  },
+  delivery: {
+    title: 'Giao hàng', preparing: 'Đang chuẩn bị giao hàng…', shop: 'Cửa hàng', map: 'Bản đồ đảo', pick: 'Bản đồ đảo. Hãy chọn nhà của bạn',
+    pickHint: 'Bấm vào bản đồ để chọn nhà của bạn. Giao hàng miễn phí bên trong đường nét đứt. Trên bàn phím, dùng các phím mũi tên, thêm Shift để đi xa hơn.',
+    notPicked: 'Chưa chọn vị trí', picked: (x, y) => `Nhà của bạn: ${x}, ${y}`, outside: 'Chúng tôi không giao đến đó. Hãy chọn vị trí bên trong đường nét đứt.',
+    address: 'Địa chỉ', addressExample: '7 đường Cây Dừa, căn hộ 3', commentFor: 'Lời nhắn cho người giao hàng', comment: 'Lời nhắn', when: 'Thời gian giao hàng', zone: (zone) => `Giờ của cửa hàng, ${zone}`,
+    save: 'Xác nhận giao hàng', saved: 'Đã lưu thời gian giao hàng', change: 'Đổi thời gian hoặc địa chỉ',
+    chooseSlot: 'Hãy chọn thời gian giao hàng.', chooseHome: 'Hãy chọn nhà của bạn trên bản đồ.', writeAddress: 'Hãy nhập địa chỉ.',
+    status: {
+      AWAITING_SLOT: 'Hãy chọn thời gian', SCHEDULED: 'Chúng tôi sẽ giao vào thời gian đã chọn', ASSIGNED: 'Người giao hàng đang lấy đơn hàng của bạn',
+      ON_THE_WAY: 'Người giao hàng đang trên đường đến', DELIVERED: 'Đã giao hàng. Chúc bạn ngon miệng!', CANCELLED: 'Đã hủy giao hàng',
+    },
+    deliveredAt: (time) => `Đã giao lúc ${time}.`, late: 'Chúng tôi giao hàng trễ. Xin lỗi vì đã để bạn chờ.',
+    signalLost: (time) => `Mất kết nối với người giao hàng. Đây là vị trí lúc ${time}.`,
+    failure: {
+      nobody_home: 'Người giao hàng đã đến nhưng không có ai ở nhà. Hãy chọn thời gian khác, giao lại miễn phí.',
+      wrong_address: 'Người giao hàng không tìm thấy bạn. Hãy kiểm tra địa chỉ và chọn thời gian khác, giao lại miễn phí.',
+    },
   },
   failure: {
     card_declined: 'Ngân hàng đã từ chối thẻ.', insufficient_funds: 'Thẻ không đủ tiền.',
@@ -102,6 +120,9 @@ export const vi: Dictionary = {
       review_exists: 'Bạn đã đánh giá đồ uống này rồi.', purchase_required: 'Chỉ người đã mua đồ uống này mới có thể đánh giá.',
       order_not_cancellable: 'Đơn hàng đã được thanh toán hoặc đã đóng nên không thể hủy.',
       payment_not_retryable: 'Không thể thanh toán đơn hàng này nữa.',
+      slot_full: 'Vừa có người đặt chỗ cuối cùng vào thời gian này. Hãy chọn thời gian khác.', slot_closed: 'Thời gian này đã bắt đầu. Hãy chọn thời gian muộn hơn.',
+      delivery_not_plannable: 'Người giao hàng đã nhận đơn hàng nên không thể đổi thời gian.',
+      outside_delivery_zone: 'Chúng tôi không giao đến đó. Hãy chọn vị trí bên trong đường nét đứt.',
     },
   },
 }

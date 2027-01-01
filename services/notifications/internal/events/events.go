@@ -14,6 +14,7 @@ import (
 const (
 	UsersTopic    = "users.events"
 	PaymentsTopic = "payments.events"
+	DeliveryTopic = "delivery.events"
 	DLQTopic      = "notifications.dlq"
 )
 
@@ -44,6 +45,9 @@ func Parse(value []byte) (service.Event, error) {
 		"password_reset.requested": service.PasswordReset,
 		"payment.succeeded":        service.PaymentSucceeded,
 		"payment.refunded":         service.PaymentRefunded,
+		"delivery.started":         service.DeliveryStarted,
+		"delivery.completed":       service.DeliveryCompleted,
+		"delivery.failed":          service.DeliveryFailed,
 	}[e.EventType]
 	if !known {
 		return service.Event{}, ErrSkip
@@ -82,6 +86,11 @@ func Parse(value []byte) (service.Event, error) {
 			return event, errors.New("нет token или expires_at")
 		}
 		event.Data = service.Data{Token: data.Token, ExpiresAt: &data.ExpiresAt}
+	case !isPayment:
+		if !IsUUID(data.OrderID) {
+			return event, errors.New("нужен order_id")
+		}
+		event.Data = service.Data{OrderID: data.OrderID}
 	default:
 		if !IsUUID(data.OrderID) || data.Amount <= 0 {
 			return event, errors.New("нужны order_id и сумма больше нуля")

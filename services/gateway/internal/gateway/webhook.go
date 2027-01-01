@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/kkllchkv/fat-coconut-ecom/services/gateway/internal/tracing"
 )
 
 const webhookAttempts = 5
@@ -25,26 +27,27 @@ type Sender struct {
 }
 
 func NewSender(ctx context.Context, secret string, delay time.Duration) *Sender {
-	return &Sender{ctx: ctx, secret: []byte(secret), delay: delay, client: &http.Client{Timeout: 5 * time.Second}}
+	return &Sender{ctx: ctx, secret: []byte(secret), delay: delay, client: &http.Client{Timeout: 5 * time.Second, Transport: tracing.Transport{}}}
 }
 
 // Send выполняет сценарий пользователя в фоне, чтобы покупатель не ждал.
 func (s *Sender) Send(url, mode string, w Webhook) {
+	ctx := tracing.Continue(s.ctx, w.Trace)
 	if mode == "missing" {
-		slog.Info("вебхук не отправлен по сценарию", "webhook_id", w.ID)
+		slog.InfoContext(ctx, "вебхук не отправлен по сценарию", "webhook_id", w.ID)
 		return
 	}
 	go func() {
 		if mode == "delayed" && !s.sleep(s.delay) {
 			return
 		}
-		s.deliver(url, w)
+		s.deliver(ctx, url, w)
 		switch mode {
 		case "duplicate":
-			s.deliver(url, w)
+			s.deliver(ctx, url, w)
 		case "out_of_order":
 			// Промежуточный статус приходит позже итога. Магазин не должен откатиться назад.
-			s.deliver(url, Webhook{
+			s.deliver(ctx, url, Webhook{
 				ID: newID("whk_"), Type: "session.processing", SessionID: w.SessionID, PaymentID: w.PaymentID,
 				CreatedAt: w.CreatedAt.Add(-time.Second),
 			})
@@ -52,20 +55,20 @@ func (s *Sender) Send(url, mode string, w Webhook) {
 	}()
 }
 
-func (s *Sender) deliver(url string, w Webhook) {
+func (s *Sender) deliver(ctx context.Context, url string, w Webhook) {
 	body, err := json.Marshal(w)
 	if err != nil {
-		slog.Error("вебхук не собран", "error", err)
+		slog.ErrorContext(ctx, "вебхук не собран", "error", err)
 		return
 	}
 	pause := time.Second
 	for attempt := 1; attempt <= webhookAttempts; attempt++ {
-		err := s.post(url, body)
+		err := s.post(ctx, url, body)
 		if err == nil {
-			slog.Info("вебхук доставлен", "webhook_id", w.ID, "payment_id", w.PaymentID, "attempt", attempt)
+			slog.InfoContext(ctx, "вебхук доставлен", "webhook_id", w.ID, "payment_id", w.PaymentID, "attempt", attempt)
 			return
 		}
-		slog.Warn("вебхук не доставлен", "webhook_id", w.ID, "attempt", attempt, "error", err)
+		slog.WarnContext(ctx, "вебхук не доставлен", "webhook_id", w.ID, "attempt", attempt, "error", err)
 		if attempt == webhookAttempts || !s.sleep(pause) {
 			return
 		}
@@ -73,8 +76,8 @@ func (s *Sender) deliver(url string, w Webhook) {
 	}
 }
 
-func (s *Sender) post(url string, body []byte) error {
-	req, err := http.NewRequestWithContext(s.ctx, http.MethodPost, url, bytes.NewReader(body))
+func (s *Sender) post(ctx context.Context, url string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

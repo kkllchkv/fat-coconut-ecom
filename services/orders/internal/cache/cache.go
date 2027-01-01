@@ -105,7 +105,7 @@ func (c *Catalog) DeleteReview(ctx context.Context, id, userID string, anyOwner 
 // старые ответы проживут не дольше ttl.
 func (c *Catalog) invalidate(ctx context.Context) {
 	if err := c.redis.Incr(context.WithoutCancel(ctx), versionKey).Err(); err != nil {
-		slog.Warn("redis: кеш каталога не сброшен", "error", err)
+		slog.WarnContext(ctx, "redis: кеш каталога не сброшен", "error", err)
 	}
 }
 
@@ -117,7 +117,7 @@ func cached[T any](ctx context.Context, c *Catalog, name string, load func() (T,
 		version, err = "0", nil
 	}
 	if err != nil {
-		slog.Warn("redis: каталог читаем из базы", "error", err)
+		slog.WarnContext(ctx, "redis: каталог читаем из базы", "error", err)
 		value, err = load()
 		return value, service.SourceBypass, err
 	}
@@ -131,7 +131,7 @@ func cached[T any](ctx context.Context, c *Catalog, name string, load func() (T,
 	}
 	if raw, err := json.Marshal(value); err == nil {
 		if err := c.redis.Set(ctx, key, raw, c.ttl).Err(); err != nil {
-			slog.Warn("redis: ответ каталога не сохранён", "error", err)
+			slog.WarnContext(ctx, "redis: ответ каталога не сохранён", "error", err)
 		}
 	}
 	return value, service.SourceMiss, nil
