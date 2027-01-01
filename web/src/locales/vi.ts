@@ -75,7 +75,7 @@ export const vi: Dictionary = {
     again: 'Tạo đơn hàng mới', payHint: 'Nếu bạn đã thanh toán, trạng thái sẽ tự cập nhật.',
     pay: (sum) => `Thanh toán ${sum}`, preparing: 'Đang chuẩn bị trang thanh toán…', updating: 'Ngân hàng đã trả lời, đang cập nhật đơn hàng…',
     processing: 'Ngân hàng đang xử lý thanh toán. Bạn không cần trả tiền lần nữa.', review: 'Thanh toán mất nhiều thời gian hơn bình thường. Chúng tôi đang kiểm tra.',
-    declined: (until) => `Bạn có thể thử lại đến ${until}.`, retry: 'Thử lại',
+    declined: (until) => `Bạn có thể thử lại một lần nữa đến ${until}. Nếu vẫn không thành công, đơn hàng sẽ đóng.`, retry: 'Thử lại',
     cancelled: 'Đơn hàng đã bị hủy.',
     cancel: 'Hủy đơn hàng', cancelTitle: 'Hủy đơn hàng này?', cancelText: 'Nếu bạn đang thanh toán, tiền sẽ được trả về thẻ của bạn.',
     cancelConfirm: 'Có, hủy đơn', cancelDone: 'Đã hủy đơn hàng', refunded: (sum) => `Chúng tôi đã hoàn lại ${sum}.`,

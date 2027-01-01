@@ -61,7 +61,7 @@ func TestPaymentRules(t *testing.T) {
 		c.settle(one(c), Session{Status: SessionProcessing}, timing, now)
 		check(t, c, StatusSucceeded, 1000, 0, 1)
 	})
-	t.Run("отказ оставляет заказ открытым до конца срока", func(t *testing.T) {
+	t.Run("первый отказ оставляет заказ открытым до конца срока", func(t *testing.T) {
 		c := open(now)
 		c.settle(one(c), declined, timing, now)
 		check(t, c, StatusDeclined, 0, 0, 0)
@@ -72,6 +72,27 @@ func TestPaymentRules(t *testing.T) {
 		check(t, c, StatusFailed, 0, 0, 1)
 		if _, err := c.retry(now); !errors.Is(err, ErrNotRetryable) {
 			t.Fatal(err)
+		}
+	})
+	t.Run("второй отказ по любой причине закрывает заказ", func(t *testing.T) {
+		c := retried(t, now)
+		if c.AttemptsLeft() != 1 {
+			t.Fatal(c.AttemptsLeft())
+		}
+		for range 2 { // вебхук и сверка могут принести один отказ дважды
+			c.settle(c.Attempts[1], Session{Status: SessionFailed, Reason: "insufficient_funds"}, timing, now)
+		}
+		check(t, c, StatusFailed, 0, 0, 1)
+		if c.AttemptsLeft() != 0 || c.Payment.NextCheckAt != nil || c.Events[0].Reason != "insufficient_funds" {
+			t.Fatalf("%+v", c.Payment)
+		}
+		if _, err := c.retry(now); !errors.Is(err, ErrNotRetryable) {
+			t.Fatal(err)
+		}
+		c.settle(one(c), paid, timing, now) // банк передумал, но заказ уже закрыт
+		check(t, c, StatusFailed, 0, 1000, 1)
+		if len(c.Refunds) != 1 {
+			t.Fatal("деньги должны вернуться")
 		}
 	})
 	t.Run("двойное нажатие открывает одну попытку", func(t *testing.T) {

@@ -33,6 +33,23 @@ func (p Payment) Open() bool {
 	return false
 }
 
+// maxFailures: после стольких отказов заказ закрывается. Причины отказов могут быть разными.
+const maxFailures = 2
+
+// AttemptsLeft: сколько раз ещё можно платить, считая открытую попытку.
+func (c *Case) AttemptsLeft() int {
+	if !c.Payment.Open() {
+		return 0
+	}
+	left := maxFailures
+	for _, a := range c.Attempts {
+		if a.Status == AttemptFailed {
+			left--
+		}
+	}
+	return max(left, 0)
+}
+
 // Active возвращает открытую попытку. Она не больше чем одна.
 func (c *Case) Active() *Attempt {
 	return c.find(func(a *Attempt) bool {
@@ -116,12 +133,15 @@ func (c *Case) settle(a *Attempt, s Session, t Timing, now time.Time) {
 		}
 		a.Status, a.FailureReason, a.UpdatedAt = AttemptFailed, &s.Reason, now
 		c.clearReview()
-		if c.Payment.Open() && c.review() == nil {
+		switch {
+		case !c.Payment.Open() || c.review() != nil:
+			c.Payment.NextCheckAt = nil
+		case c.AttemptsLeft() == 0:
+			c.fail(s.Reason, now)
+		default:
 			c.Payment.FailureReason = &s.Reason
 			c.setStatus(StatusDeclined, now)
 			c.wake(c.Payment.ExpiresAt) // до этого времени покупатель может попробовать снова
-		} else {
-			c.Payment.NextCheckAt = nil
 		}
 	case SessionExpired:
 		if !active {
@@ -242,7 +262,7 @@ func (c *Case) retry(now time.Time) (created bool, err error) {
 	case StatusCreated, StatusPending:
 		return false, nil
 	case StatusDeclined:
-		if !now.Before(c.Payment.ExpiresAt) {
+		if !now.Before(c.Payment.ExpiresAt) || c.AttemptsLeft() == 0 {
 			return false, ErrNotRetryable
 		}
 	default:

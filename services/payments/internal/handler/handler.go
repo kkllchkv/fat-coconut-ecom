@@ -66,6 +66,7 @@ type paymentResponse struct {
 	CheckoutURL    *string          `json:"checkout_url"`
 	FailureReason  *string          `json:"failure_reason"`
 	Attempt        int              `json:"attempt"`
+	AttemptsLeft   int              `json:"attempts_left"`
 	NeedsReview    bool             `json:"needs_review"`
 	Refunds        []refundResponse `json:"refunds"`
 	ExpiresAt      time.Time        `json:"expires_at"`
@@ -86,7 +87,7 @@ func toPayment(c *service.Case) paymentResponse {
 	p := c.Payment
 	out := paymentResponse{
 		ID: p.ID, OrderID: p.OrderID, Status: p.Status, Amount: p.Amount, RefundedAmount: p.RefundedAmount,
-		Currency: p.Currency, FailureReason: p.FailureReason, Attempt: len(c.Attempts), NeedsReview: c.NeedsReview(),
+		Currency: p.Currency, FailureReason: p.FailureReason, Attempt: len(c.Attempts), AttemptsLeft: c.AttemptsLeft(), NeedsReview: c.NeedsReview(),
 		Refunds: []refundResponse{}, ExpiresAt: p.ExpiresAt.UTC(), CreatedAt: p.CreatedAt.UTC(), UpdatedAt: p.UpdatedAt.UTC(),
 	}
 	if a := c.Active(); a != nil && p.Status == service.StatusPending {

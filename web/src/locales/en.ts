@@ -74,7 +74,7 @@ export const en = {
     again: 'Start a new order', payHint: 'If you have already paid, the status will update by itself.',
     pay: (sum: string) => `Pay ${sum}`, preparing: 'Preparing the payment page…', updating: 'The bank has answered, updating the order…',
     processing: 'The bank is processing your payment. There is no need to pay again.', review: 'The payment is taking longer than usual. We are looking into it.',
-    declined: (until: string) => `You can try again until ${until}.`, retry: 'Try again',
+    declined: (until: string) => `You can try one more time until ${until}. If that fails too, the order will close.`, retry: 'Try again',
     cancelled: 'The order is cancelled.',
     cancel: 'Cancel order', cancelTitle: 'Cancel this order?', cancelText: 'If you are paying right now, the money will return to your card.',
     cancelConfirm: 'Yes, cancel it', cancelDone: 'Order cancelled', refunded: (sum: string) => `We have refunded ${sum}.`,

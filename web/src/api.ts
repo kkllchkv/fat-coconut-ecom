@@ -75,6 +75,7 @@ export type Payment = {
   checkout_url: string | null
   failure_reason: string | null
   attempt: number
+  attempts_left: number
   needs_review: boolean
   refunds: Refund[]
   expires_at: string

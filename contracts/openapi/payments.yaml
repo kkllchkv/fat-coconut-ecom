@@ -108,7 +108,7 @@ paths:
                   message: Payment not found
                   details: {}
         '409':
-          description: Платёж уже завершён или срок оплаты вышел
+          description: Платёж уже завершён, попытки кончились или срок оплаты вышел
           content:
             application/json:
               schema:
@@ -637,7 +637,7 @@ components:
         - FAILED
         - CANCELLED
       description: CREATED попытка готовится. PENDING ждём покупателя, есть checkout_url. PROCESSING банк
-        ещё не ответил. DECLINED отказ, можно попробовать снова до expires_at. SUCCEEDED, FAILED и CANCELLED
+        ещё не ответил. DECLINED первый отказ, можно попробовать ещё раз до expires_at. SUCCEEDED, FAILED и CANCELLED
         конечные
     Payment:
       type: object
@@ -651,6 +651,7 @@ components:
         - checkout_url
         - failure_reason
         - attempt
+        - attempts_left
         - needs_review
         - refunds
         - expires_at
@@ -700,6 +701,12 @@ components:
           type: integer
           minimum: 1
           description: Номер последней попытки
+        attempts_left:
+          type: integer
+          minimum: 0
+          maximum: 2
+          description: Сколько раз ещё можно платить, считая открытую попытку. Второй отказ закрывает
+            заказ, причины отказов могут быть разными. У закрытого платежа 0
         needs_review:
           type: boolean
           description: Платёж завис, его разбирает администратор
