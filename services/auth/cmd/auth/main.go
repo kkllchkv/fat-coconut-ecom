@@ -116,7 +116,9 @@ func serve(ctx context.Context) error {
 		RefreshTTL: cfg.RefreshTokenTTL, ResetTTL: cfg.ResetTTL,
 		LoginAttempts: cfg.LoginAttempts, LoginWindow: cfg.LoginWindow,
 	})
-	h := handler.New(svc, cfg.CookieSecure)
+	// Redis здесь не проверяем: без него вход работает.
+	ready := func(ctx context.Context) error { return errors.Join(db.Ping(ctx), kafka.Ping(ctx)) }
+	h := handler.New(svc, cfg.CookieSecure, ready)
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,

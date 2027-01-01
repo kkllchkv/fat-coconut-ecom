@@ -152,7 +152,7 @@ func (s *Service) deliver(ctx context.Context, l *Letter, to *Recipient, now tim
 	err := errors.New("the customer address is not known yet")
 	if to != nil {
 		l.Email = &to.Email
-		err = s.mailer.Send(ctx, s.render(*l, *to))
+		err = s.mailer.Send(ctx, s.render(*l, *to, now))
 	}
 	if err == nil {
 		l.finish(Sent)

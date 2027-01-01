@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Тексты писем. Каждое письмо это тема, заголовок, пара фраз и одна кнопка.
@@ -21,8 +22,8 @@ type content struct {
 
 func KnownLanguage(language string) bool { return language == "en" || language == "vi" }
 
-func (s *Service) render(l Letter, to Recipient) Message {
-	c := texts(l.Kind, to.Language, shortID(l.Data.OrderID), money(l.Data.Amount, to.Language))
+func (s *Service) render(l Letter, to Recipient, now time.Time) Message {
+	c := texts(l.Kind, to.Language, shortID(l.Data.OrderID), money(l.Data.Amount, to.Language), minutesLeft(l.Data.ExpiresAt, now))
 	c.Lang = to.Language
 	if l.Kind == PasswordReset {
 		// После # токен остаётся в браузере и не попадает в логи серверов.
@@ -38,14 +39,14 @@ func (s *Service) render(l Letter, to Recipient) Message {
 	return Message{ID: l.ID, To: to.Email, Subject: c.Subject, Text: text, HTML: html.String()}
 }
 
-func texts(kind Kind, language, order, sum string) content {
+func texts(kind Kind, language, order, sum string, minutes int) content {
 	if language == "vi" {
 		footer := "Bạn nhận được thư này vì đã đăng ký tại FatCoconut."
 		switch kind {
 		case PasswordReset:
 			return content{
 				Subject: "Đặt mật khẩu mới", Heading: "Đặt mật khẩu mới",
-				Lines:  []string{"Liên kết chỉ dùng được một lần và hết hạn sau 15 phút.", "Nếu bạn không yêu cầu, hãy bỏ qua thư này: mật khẩu cũ vẫn còn hiệu lực."},
+				Lines:  []string{fmt.Sprintf("Liên kết chỉ dùng được một lần và hết hạn sau %d phút.", minutes), "Nếu bạn không yêu cầu, hãy bỏ qua thư này: mật khẩu cũ vẫn còn hiệu lực."},
 				Button: "Chọn mật khẩu mới", Footer: footer,
 			}
 		case PaymentRefunded:
@@ -61,12 +62,16 @@ func texts(kind Kind, language, order, sum string) content {
 			Button: "Xem đơn hàng", Footer: footer,
 		}
 	}
+	unit := "minutes"
+	if minutes == 1 {
+		unit = "minute"
+	}
 	footer := "You received this letter because you have an account at FatCoconut."
 	switch kind {
 	case PasswordReset:
 		return content{
 			Subject: "Set a new password", Heading: "Set a new password",
-			Lines:  []string{"The link works once and expires in 15 minutes.", "If you did not ask for it, ignore this letter: your old password still works."},
+			Lines:  []string{fmt.Sprintf("The link works once and expires in %d %s.", minutes, unit), "If you did not ask for it, ignore this letter: your old password still works."},
 			Button: "Choose a new password", Footer: footer,
 		}
 	case PaymentRefunded:
@@ -81,6 +86,15 @@ func texts(kind Kind, language, order, sum string) content {
 		Lines:  []string{"Order " + order + " is paid. We are already packing your coconuts."},
 		Button: "Open the order", Footer: footer,
 	}
+}
+
+// minutesLeft: сколько минут ещё проживёт ссылка, с округлением вверх.
+// Письмо могло ждать почту, поэтому считаем от момента отправки.
+func minutesLeft(expiresAt *time.Time, now time.Time) int {
+	if expiresAt == nil {
+		return 0
+	}
+	return int((expiresAt.Sub(now) + time.Minute - 1) / time.Minute)
 }
 
 func shortID(id string) string { return id[:min(8, len(id))] }

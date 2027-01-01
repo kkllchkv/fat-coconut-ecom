@@ -75,7 +75,6 @@ type Repository interface {
 	SendReset(ctx context.Context, userID, token string, expiresAt time.Time) error
 	SetRole(ctx context.Context, email, role string) error
 	DeleteRefreshToken(ctx context.Context, tokenHash []byte) error
-	Ping(ctx context.Context) error
 }
 
 // Store хранит то, что живёт недолго: счётчики входа и ссылки для нового пароля.
@@ -296,10 +295,6 @@ func (s *Service) MakeAdmin(ctx context.Context, email string) error {
 		return err
 	}
 	return s.repo.SetRole(ctx, email, "admin")
-}
-
-func (s *Service) Ready(ctx context.Context) error {
-	return s.repo.Ping(ctx)
 }
 
 func (s *Service) newSession(user User, refresh string) (Session, error) {

@@ -160,10 +160,6 @@ func (r *Repository) DeleteRefreshToken(ctx context.Context, tokenHash []byte) e
 	return err
 }
 
-func (r *Repository) Ping(ctx context.Context) error {
-	return r.db.Ping(ctx)
-}
-
 func scanUser(row pgx.Row) (service.User, error) {
 	var u service.User
 	err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Language, &u.CreatedAt)

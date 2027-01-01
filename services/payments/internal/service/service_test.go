@@ -111,7 +111,7 @@ func TestPaymentRules(t *testing.T) {
 		}
 		c.settleRefund(c.Refunds[0], GatewayRefund{ID: "r", Status: RefundSucceeded}, timing, now)
 		check(t, c, StatusSucceeded, 1000, 0, 2)
-		if c.Payment.RefundedAmount != 0 || c.refundable() != 1000 {
+		if c.Payment.RefundedAmount != 0 || c.Refundable() != 1000 {
 			t.Fatal("возврат лишней оплаты не трогает оплату заказа")
 		}
 	})
@@ -137,7 +137,7 @@ func TestPaymentRules(t *testing.T) {
 		c.settle(one(c), paid, timing, now)
 		c.cancel(now)
 		c.cancel(now)
-		if len(c.Refunds) != 1 || c.Refunds[0].Amount != 1000 || c.refundable() != 0 {
+		if len(c.Refunds) != 1 || c.Refunds[0].Amount != 1000 || c.Refundable() != 0 {
 			t.Fatalf("%+v", c.Refunds)
 		}
 	})

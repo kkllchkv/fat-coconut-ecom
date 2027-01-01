@@ -65,16 +65,22 @@ func TestDeliver(t *testing.T) {
 func TestRender(t *testing.T) {
 	s := New(nil, nil, Config{ShopURL: "http://shop"})
 	order := Letter{ID: "1", Kind: PaymentRefunded, Data: Data{OrderID: "c2a4f0de-8a0b", Amount: 123456705}}
-	en := s.render(order, Recipient{Email: "a@b.co", Language: "en"})
-	vi := s.render(order, Recipient{Email: "a@b.co", Language: "vi"})
+	en := s.render(order, Recipient{Email: "a@b.co", Language: "en"}, time.Now())
+	vi := s.render(order, Recipient{Email: "a@b.co", Language: "vi"}, time.Now())
 	if en.Subject != "Refund for order c2a4f0de" || !strings.Contains(en.Text, "₽1,234,567.05") || !strings.Contains(en.HTML, "http://shop/orders/c2a4f0de-8a0b") {
 		t.Fatalf("%+v", en)
 	}
 	if !strings.Contains(vi.HTML, "1.234.567,05\u00a0₽") || !strings.Contains(vi.HTML, `lang="vi"`) {
 		t.Fatalf("%+v", vi)
 	}
-	reset := s.render(Letter{Kind: PasswordReset, Data: Data{Token: "a-b_c"}}, Recipient{Language: "en"})
-	if !strings.Contains(reset.Text, "http://shop/reset-password#token=a-b_c") {
-		t.Fatal(reset.Text)
+	now := time.Now()
+	for ttl, want := range map[time.Duration]string{
+		15*time.Minute - time.Second: "expires in 15 minutes.", 30 * time.Minute: "expires in 30 minutes.", 20 * time.Second: "expires in 1 minute.",
+	} {
+		expires := now.Add(ttl)
+		reset := s.render(Letter{Kind: PasswordReset, Data: Data{Token: "a-b_c", ExpiresAt: &expires}}, Recipient{Language: "en"}, now)
+		if !strings.Contains(reset.Text, "http://shop/reset-password#token=a-b_c") || !strings.Contains(reset.Text, want) {
+			t.Fatal(reset.Text)
+		}
 	}
 }

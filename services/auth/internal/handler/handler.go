@@ -24,10 +24,11 @@ const (
 type Handler struct {
 	svc          *service.Service
 	cookieSecure bool
+	ready        func(context.Context) error // проверяет базу и Kafka
 }
 
-func New(svc *service.Service, cookieSecure bool) *Handler {
-	return &Handler{svc: svc, cookieSecure: cookieSecure}
+func New(svc *service.Service, cookieSecure bool, ready func(context.Context) error) *Handler {
+	return &Handler{svc: svc, cookieSecure: cookieSecure, ready: ready}
 }
 
 // Routes связывает метод и путь с функцией. Отсюда удобно начинать чтение.
@@ -182,7 +183,7 @@ func (h *Handler) confirmReset(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// healthz отвечает, пока жив процесс. readyz отвечает, только если доступна база.
+// healthz отвечает, пока жив процесс. readyz отвечает, только если доступны база и Kafka.
 func (h *Handler) healthz(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
@@ -190,8 +191,8 @@ func (h *Handler) healthz(w http.ResponseWriter, _ *http.Request) {
 func (h *Handler) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	if err := h.svc.Ready(ctx); err != nil {
-		slog.Warn("база недоступна", "error", err)
+	if err := h.ready(ctx); err != nil {
+		slog.Warn("сервис не готов", "error", err)
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}

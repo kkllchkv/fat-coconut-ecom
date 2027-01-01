@@ -13,7 +13,7 @@ export const vi: Dictionary = {
   },
   password: {
     forgot: 'Quên mật khẩu?', send: 'Gửi liên kết cho tôi', back: 'Quay lại đăng nhập', reset: 'Đặt mật khẩu mới', new: 'Mật khẩu mới', save: 'Lưu mật khẩu',
-    sent: (email) => `Nếu ${email} đã có tài khoản, chúng tôi đã gửi liên kết đến địa chỉ này. Liên kết có hiệu lực trong 15 phút.`,
+    sent: (email) => `Nếu ${email} đã có tài khoản, chúng tôi đã gửi liên kết đến địa chỉ này. Thời hạn của liên kết được ghi trong thư.`,
     expired: 'Liên kết đã được sử dụng hoặc đã hết hạn.', again: 'Lấy liên kết mới', changed: 'Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.',
   },
   catalog: {

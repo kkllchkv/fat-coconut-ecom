@@ -148,6 +148,8 @@ services:
     depends_on:
       auth-migrate:
         condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
       redis:
         condition: service_started # без Redis магазин тоже работает
 

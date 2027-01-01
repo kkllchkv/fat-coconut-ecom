@@ -91,8 +91,6 @@ func (f *fakeRepo) SetRole(_ context.Context, email, role string) error {
 	return nil
 }
 
-func (f *fakeRepo) Ping(context.Context) error { return nil }
-
 // fakeStore заменяет Redis. Если задана ошибка, Redis недоступен.
 type fakeStore struct {
 	hits   map[string]int

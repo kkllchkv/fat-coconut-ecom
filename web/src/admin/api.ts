@@ -8,6 +8,7 @@ export type AdminPayment = Payment & {
   user_id: string
   review_reason: string | null
   review_since: string | null
+  refundable: number
   attempts: {
     id: string; number: number; status: string; session_id: string | null
     captured_amount: number | null; failure_reason: string | null; updated_at: string

@@ -232,7 +232,7 @@ func (c *Case) abandon(now time.Time) {
 func (c *Case) cancel(now time.Time) {
 	p := &c.Payment
 	if p.Status == StatusSucceeded {
-		if left := c.refundable(); left > 0 {
+		if left := c.Refundable(); left > 0 {
 			c.addRefund(c.attempt(*p.PaidAttemptID), left, RefundOrderCancelled, AccountSales, nil, now)
 		}
 		return
@@ -277,8 +277,8 @@ func (c *Case) retry(now time.Time) (created bool, err error) {
 	return true, nil
 }
 
-// refundable это остаток оплаты заказа. Неудачные возвраты деньги не заняли.
-func (c *Case) refundable() int64 {
+// Refundable это остаток оплаты заказа. Неудачные возвраты деньги не заняли.
+func (c *Case) Refundable() int64 {
 	if c.Payment.PaidAttemptID == nil {
 		return 0
 	}
@@ -304,7 +304,7 @@ func (c *Case) requestRefund(key string, amount int64, now time.Time) (r *Refund
 	if c.Payment.Status != StatusSucceeded {
 		return nil, false, ErrNotRefundable
 	}
-	if left := c.refundable(); amount > left {
+	if left := c.Refundable(); amount > left {
 		return nil, false, ExceedsPaidError{Refundable: left}
 	}
 	return c.addRefund(c.attempt(*c.Payment.PaidAttemptID), amount, RefundRequested, AccountSales, &key, now), true, nil
@@ -379,7 +379,7 @@ func (c *Case) recheck(now time.Time) {
 			r.ReviewReason, r.ReviewSince = nil, nil
 			amount := r.Amount
 			if r.Account == AccountSales {
-				amount = min(amount, c.refundable()) // часть денег могли вернуть вручную
+				amount = min(amount, c.Refundable()) // часть денег могли вернуть вручную
 			}
 			if amount > 0 {
 				c.addRefund(c.attempt(r.AttemptID), amount, r.Kind, r.Account, nil, now)

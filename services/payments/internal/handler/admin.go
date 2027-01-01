@@ -13,6 +13,7 @@ type adminPaymentResponse struct {
 	UserID       string            `json:"user_id"`
 	ReviewReason *string           `json:"review_reason"`
 	ReviewSince  *time.Time        `json:"review_since"`
+	Refundable   int64             `json:"refundable"`
 	Attempts     []attemptResponse `json:"attempts"`
 	Ledger       []ledgerResponse  `json:"ledger"`
 }
@@ -85,6 +86,7 @@ func (h *Handler) writeAdminPayment(w http.ResponseWriter, r *http.Request, key 
 	writeJSON(w, http.StatusOK, adminPaymentResponse{
 		paymentResponse: toPayment(c), UserID: c.Payment.UserID,
 		ReviewReason: c.Payment.ReviewReason, ReviewSince: c.Payment.ReviewSince,
+		Refundable: c.Refundable(),
 		Attempts: convert(c.Attempts, func(a *service.Attempt) attemptResponse {
 			return attemptResponse{
 				ID: a.ID, Number: a.Number, Status: a.Status, SessionID: a.SessionID, Captured: a.Captured,

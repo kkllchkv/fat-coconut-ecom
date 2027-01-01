@@ -172,7 +172,7 @@ function StatusDetails({ order, payment, busy, onRetry }: DetailsProps) {
       return (
         <>
           <p data-testid="failure-reason">
-            {reason ?? t.order.failed} {payment?.failure_reason !== 'amount_mismatch' && t.order.notCharged}
+            {reason ?? t.order.failed} {payment?.refunds.length === 0 && t.order.notCharged}
           </p>
           <Link to="/" className="button">{t.order.again}</Link>
         </>

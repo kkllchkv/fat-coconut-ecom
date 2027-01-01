@@ -73,9 +73,7 @@ function PaymentPanel({ payment, onChange }: { payment: AdminPayment; onChange: 
   const [open, setOpen] = useState<Window>(null)
   const [busy, setBusy] = useState(false)
   const mismatch = payment.attempts.find((t) => t.status === 'REVIEW')
-  // Возвраты в пути тоже занимают сумму, лишние оплаты к ней не относятся.
-  const reserved = payment.refunds.filter((r) => r.kind === 'requested' && r.status !== 'FAILED').reduce((sum, r) => sum + r.amount, 0)
-  const left = payment.status === 'SUCCEEDED' ? payment.amount - reserved : 0
+  const left = payment.refundable
 
   async function act(action: () => Promise<unknown>, done: string) {
     setBusy(true)

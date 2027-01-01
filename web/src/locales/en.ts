@@ -12,7 +12,7 @@ export const en = {
   },
   password: {
     forgot: 'Forgot your password?', send: 'Send me a link', back: 'Back to sign in', reset: 'Set a new password', new: 'New password', save: 'Save password',
-    sent: (email: string) => `If ${email} has an account, we have sent it a link. The link works for 15 minutes.`,
+    sent: (email: string) => `If ${email} has an account, we have sent it a link. The letter says how long the link works.`,
     expired: 'The link has already been used or has expired.', again: 'Get a new link', changed: 'Password changed. Sign in with the new one.',
   },
   catalog: {

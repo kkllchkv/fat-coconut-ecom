@@ -915,6 +915,7 @@ components:
             - user_id
             - review_reason
             - review_since
+            - refundable
             - attempts
             - ledger
           properties:
@@ -930,6 +931,10 @@ components:
                 - string
                 - 'null'
               format: date-time
+            refundable:
+              type: integer
+              minimum: 0
+              description: Сколько копеек ещё можно вернуть по просьбе покупателя. Считается от списанной суммы
             attempts:
               type: array
               items:
