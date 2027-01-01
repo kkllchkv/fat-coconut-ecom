@@ -15,9 +15,11 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   postgres-init:
     image: postgres:18
@@ -63,9 +65,12 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "/opt/kafka/bin/kafka-cluster.sh api-versions --bootstrap-server localhost:9092" ]
-      interval: 5s
+      # Проверка запускает отдельную Java и заметно грузит процессор, поэтому часто она идёт только при старте.
+      interval: 60s
       timeout: 10s
       retries: 5
+      start_period: 120s
+      start_interval: 5s
 
   kafka-init:
     image: apache/kafka:4.4.0
@@ -89,9 +94,11 @@ services:
 
     healthcheck:
       test: [ "CMD", "redis-cli", "ping" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   mailpit:
     image: axllent/mailpit:v1.35.1
@@ -103,9 +110,11 @@ services:
 
     healthcheck:
       test: [ "CMD", "/mailpit", "readyz" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   auth-migrate:
     build: ./services/auth
@@ -144,9 +153,11 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8081/readyz" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   orders-migrate:
     build: ./services/orders
@@ -184,9 +195,11 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8082/readyz" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   gateway:
     build: ./services/gateway
@@ -201,9 +214,11 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8090/readyz" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   payments-migrate:
     build: ./services/payments
@@ -249,9 +264,11 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8083/readyz" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   notifications-migrate:
     build: ./services/notifications
@@ -288,9 +305,11 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://127.0.0.1:8084/readyz" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   web:
     build: ./web
@@ -299,9 +318,11 @@ services:
 
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8080/" ]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 20
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
 volumes:
   postgres-data:
